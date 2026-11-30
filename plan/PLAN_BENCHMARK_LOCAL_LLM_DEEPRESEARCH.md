@@ -4,7 +4,7 @@
 **Ngày lập:** 12/11/2026  
 **Repo:** `nguyenquanganh102006-beep/deep-research-ai-ressitant`  
 **Định hướng:** Benchmark trước, phân tích lỗi, tối ưu có kiểm soát, rồi benchmark lại.  
-**Trạng thái:** Phase 6 frozen test 268 câu đã đóng, candidate `qwen2.5:3b` không đạt gate vì Code 0,311 < 0,35. Phase 7 dev hoàn tất 480 model-case; 451 outputs reviewed và 29 lượt Gemma `resource_ineligible`. Paired dev chọn trước `qwen3.5:4b` để đánh giá trên held-out Phase 8 gồm 112 câu train chưa từng có prediction; candidate/config đã đăng ký nhưng freeze và inference còn chờ. Review AI-only, category không cân bằng; giữ nguyên kín test 268 câu Phase 6. Xem `docs/LOCAL_LLM_BENCHMARK_PROGRESS.md`.
+**Trạng thái:** Phase 6 frozen test 268 câu đã đóng, candidate `qwen2.5:3b` không đạt gate vì Code 0,311 < 0,35. Phase 7 dev hoàn tất 480 model-case; 451 outputs reviewed và 29 lượt Gemma `resource_ineligible`. Paired dev chọn trước `qwen3.5:4b` cho Phase 8 held-out gồm 112 câu train chưa từng có prediction. Builder path đã sửa, candidate v2 được chuẩn bị; freeze mới cần bind commit cập nhật trước packet build. Storage đã đạt 32,3 GiB. Review AI-only, category không cân bằng; giữ nguyên kín test 268 câu Phase 6. Xem `docs/LOCAL_LLM_BENCHMARK_PROGRESS.md`.
 
 > **Mục tiêu cốt lõi:** Tìm được các LLM local phù hợp nhất cho QA trên paper khoa học, đặc biệt **Math, Code/Algorithm, Table/Result và Unanswerable**, dưới giới hạn **RTX 4050 Laptop 6 GB VRAM** (RAM khả dụng và dung lượng ổ phải đo lại). Chọn theo **độ đúng, độ tin cậy của bằng chứng, tốc độ và khả năng thực sự chạy local**, không chỉ số tham số.
 
@@ -318,14 +318,14 @@ Chọn **12 câu cố định** từ 120 dev: 3 Math, 3 Code, 3 Table, 3 Negativ
 - [x] Đã thử cả 4 model × 120 cases; 451 outputs completed/reviewed, 29 lượt Gemma `resource_ineligible`, 0 pending/unrecorded. Không retry các lượt resource-ineligible. So sánh dùng cùng question ID và tính lỗi resource thành 0 trong eligible score.
 - [x] Báo cáo Math/Code/Table/Unanswerable, citation, latency, VRAM và failures tại checkpoint 451. Paired dev vs `qwen3.5:2b`: `qwen3.5:4b` gain +0,158 (CI95 +0,079 đến +0,238), dương ở cả bốn category; `qwen2.5:1.5b` +0,025 (CI cắt 0); Gemma −0,029 với 29 resource failures. Đề xuất `qwen3.5:4b` cho held-out mới; dev-only, CI không điều chỉnh cho ba ứng viên và không phải final gate.
 - [x] Giữ checkpoint/report 288 như lịch sử; đã xuất checkpoint 451 versioned sau khi inference và review đủ. Điểm eligible tính các resource failures bằng 0; không chọn final model tự động.
-- [x] Chọn trước `qwen3.5:4b` theo paired dev; dành riêng split train 112 câu chưa từng có prediction cho Phase 8. Không dùng lại 268 câu Phase 6 làm test chọn model. Candidate/config và protocol đã version tại `configs/benchmark/phase8_heldout_candidate_v1.json` và `configs/benchmark/phase8_heldout_protocol_v1.json`; freeze manifest trước inference vẫn còn chờ.
+- [x] Chọn trước `qwen3.5:4b` theo paired dev; dành riêng split train 112 câu chưa từng có prediction cho Phase 8. Không dùng lại 268 câu Phase 6 làm test chọn model. Candidate v1/config freeze trước đó được lưu lịch sử; candidate v2 và protocol seed45 đã version.
 
 ### Phase 8 — Held-out mới cho candidate sau Phase 7
 
 - [x] Chọn candidate `qwen3.5:4b` Q4_K_M và baseline `qwen3.5:2b` Q8_0 dựa trên Phase 7 dev; đăng ký cùng protocol seed45, prompt, rubric, retrieval config, digest và ngưỡng Phase 6 trước held-out inference.
 - [x] Dành riêng `curated_v1/train.jsonl` như một held-out chỉ dùng một lần; giữ file nguồn nguyên trạng. Manifest có 112 unique IDs, source SHA `a57a64a0370dda9a58620a9e299cd8e16183375dc4f2f173e1594e336acfd26c`, không có prediction history hit và paper-group disjoint với dev/test Phase 6. Category: Math 20, Code 57, Table 11, Unanswerable 24. Nguồn AI-reviewed, chưa có human/expert audit; kết quả sẽ có giới hạn do n nhỏ/lệch nhóm.
 - [x] Tạo runner support theo manifest count động, Phase 8 packet builder và blind-review helper riêng; Phase 6 freeze 268 câu giữ nguyên.
-- [ ] Commit code/config freeze và capture manifest bind HEAD, data, prompt, model digest, judge, retrieval và protocol trước khi đọc label để tạo packet.
+- [ ] Commit builder path fix/candidate v2, rồi capture freeze v2 bind HEAD, data, prompt, model digest, judge, retrieval và protocol trước khi tạo packet.
 - [ ] Build đúng 112 Track B packets khi disk trống ≥30 GiB; kiểm ID/hash/evidence và xác nhận không có answer/rubric leakage vào model input.
 - [ ] Chạy preflight; chỉ chạy khi RAM trống ổn định ≥6 GiB trong 60 giây, disk ≥30 GiB, runtime floor 2,5 GiB; chạy tuần tự hai model, không tune trên held-out.
 - [ ] Blind-review toàn bộ completed outputs; primary audit và xuất paired/category/citation/resource metrics cùng giới hạn AI-only.

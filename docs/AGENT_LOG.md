@@ -1599,3 +1599,47 @@ A summary command first failed to serialize a hashtable with a numeric key; rera
 **Limits/remaining:** The holdout has Math 20, Code 57, Table 11, Unanswerable 24; it is small, imbalanced, and AI-reviewed rather than human/expert gold. Candidate is `qwen3.5:4b` Q4_K_M against `qwen3.5:2b` Q8_0, seed 45, RAM startup gate 6 GiB and runtime floor 2.5 GiB. Commit/push code and configs without `data/benchmark`, capture the freeze, then build/run only after free disk reaches 30 GiB. No benchmark tests or inference were run.
 
 **Failures/corrections:** Initial paper/question audit used the wrong field names (`paper_id`/`id`) and was rerun using `paper_ids`/`question_id`; global Python lacked `psutil`, so the resource snapshot used PowerShell instead. First patch calls used a wrong root/context and failed without modifying files. The first candidate-config generator failed on relative/absolute `Path.relative_to` after writing the intended protocol; the candidate config was then generated with resolved paths. A broad prediction grep emitted long model-answer lines and truncated output; subsequent verification parsed records and printed counts only. `git diff --check` passed on touched tracked code/docs (Git reported line-ending warnings); pre-existing trailing spaces in untouched plan lines and older AGENT_LOG entries were preserved.
+
+
+## 2026-11-30T13:15:28+07:00 | Phase 8 freeze and storage gate
+
+**Request:** Continue Phase 8 after reserving the unused holdout.
+
+**Work:** Committed and pushed code/config/docs (excluding all of `data/benchmark/`) to `main` as `927cd73569a2a3c4b6525dbb0a5cf1d7e03e2cc2`. Captured `data/benchmark/phase8_heldout_freeze_v1.json`, SHA-256 `723ad5eab594a333a53a6465a0145be1ddca6378931e9a3d3cb51edce8d284a6`, bound to that HEAD and the 112-question source hash. Validated freeze, code hashes, question IDs and count with the packet builder's read-only pre-build validator. Updated local README/progress/plan to show the captured freeze and current resource gate.
+
+**Checks:** HEAD matches the freeze; all 112 question IDs match in order; source QA SHA remains `a57a64a0370dda9a58620a9e299cd8e16183375dc4f2f173e1594e336acfd26c`. Latest snapshot: RAM 7.48 GiB, GPU free VRAM 5,932 MiB, `ollama ps` empty, disk free 28.6 GiB. The protocol requires at least 30 GiB free, so packet creation and model loading were not started. No data was deleted and no dataset was staged/pushed. No test suite or inference was run.
+
+**Remaining:** Wait for free disk to reach 30 GiB; then build and validate the frozen 112 Track B packets, confirm RAM remains ?6 GiB for 60 seconds, run the two frozen models, prepare blind reviews and report. The local docs/log edits made after the commit are intentionally uncommitted so HEAD remains the freeze anchor.
+
+**Failures/notes:** `git diff --cached --check` returned 1 because older appended AGENT_LOG lines contain trailing spaces. Those historical lines were not rewritten under the append-only rule; this entry has no trailing whitespace. Git emitted only line-ending warnings for three modified Python files. The temporary code/manifest checks passed.
+
+
+## 2026-11-30T13:17:28+07:00 | Phase 8 storage recheck
+
+**Request:** Continue the active Phase 8 heldout benchmark plan.
+
+**Work:** Rechecked the committed HEAD/freeze identity, resource snapshot and available local volumes. Inspected source PDF/cache sizes to see whether output relocation or the existing index offered a safe path around the disk gate.
+
+**Results:** HEAD remains `927cd73`; freeze manifest SHA-256 remains `723ad5eab594a333a53a6465a0145be1ddca6378931e9a3d3cb51edce8d284a6`, binding 112 questions. C: has 28.59 GiB free (<30 GiB protocol minimum); RAM 7.50 GiB, free VRAM 5,932 MiB, Ollama is empty. Ten source PDFs total 28.0 MiB; existing `data/papers` cache is 170.4 MiB and benchmark packet index is 1.8 MiB. No D:/E: volume is mounted.
+
+**Remaining:** Disk gate is still short by about 1.41 GiB. No packet builder or inference was started; no data was removed. Resume packet creation once C: has at least 30 GiB free, then recheck RAM stability for 60 seconds.
+
+
+## 2026-11-30T13:17:59+07:00 | Phase 8 repeated storage gate
+
+**Request:** Continue the active Phase 8 heldout benchmark.
+
+**Check:** Re-read the current freeze and compared its commit with HEAD; freeze remains valid at `927cd73`, SHA-256 `723ad5eab594a333a53a6465a0145be1ddca6378931e9a3d3cb51edce8d284a6`. Rechecked C: free space, RAM and Ollama state. C: remains at 28.59 GiB free against the frozen minimum of 30 GiB; RAM is 7.52 GiB and Ollama is empty.
+
+**Outcome:** This is the third consecutive check with the same storage shortfall. Packet creation and inference remain unstarted; no dataset or user files were removed. No safe next plan action can pass the protocol gate until disk space changes. Freeze and all prior data remain intact.
+
+
+## 2026-11-30T19:17:46+07:00 | Resume Phase 8 packet build
+
+**Request:** Resume the benchmark plan after the user reactivated the goal.
+
+**Work:** Rechecked HEAD `927cd73`, freeze v1 hash `723ad5eab594a333a53a6465a0145be1ddca6378931e9a3d3cb51edce8d284a6`, C: free space 32.3 GiB, RAM 7.1 GiB, and empty Ollama. Started the frozen 112-packet build. It stopped before packet output because the builder appended `curated_v1/` twice to `local_common.DATA`. Corrected the manifest path and created candidate config v2 with refreshed support-code hashes; model choice, question IDs, rubric and protocol are unchanged. Syntax compilation for the corrected builder and freeze helper passed.
+
+**Artifacts:** `scripts/build_phase8_heldout_packets.py`; `configs/benchmark/phase8_heldout_candidate_v2.json`. The failed run did not create the packet JSONL or manifest; the original candidate/freeze v1 files are preserved.
+
+**Remaining:** Commit/push the code/config fix without staging `data/benchmark/`, capture a new freeze v2 against the new HEAD, then retry packet creation and validate all 112 IDs/evidence checksums. Recheck RAM/disk before inference.

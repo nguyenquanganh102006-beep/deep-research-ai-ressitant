@@ -1,0 +1,128 @@
+{
+  "schema_version": "phase8_heldout_candidate_v2",
+  "status": "selected_before_test",
+  "selection_timestamp_local": "2026-11-30",
+  "selection_basis": "Phase 7 dev checkpoint 451: qwen3.5:4b led the paired comparison against qwen3.5:2b and was positive in all four categories; no Phase 8 heldout predictions were inspected.",
+  "split": "test",
+  "track": "retrieved_text_frozen",
+  "source_split": "train_reassigned_once_as_heldout",
+  "source_question_file": "data/benchmark/curated_v1/train.jsonl",
+  "source_question_file_sha256": "a57a64a0370dda9a58620a9e299cd8e16183375dc4f2f173e1594e336acfd26c",
+  "holdout_manifest_path": "data/benchmark/phase8_heldout_question_manifest_v1.json",
+  "holdout_manifest_sha256": "2e5cee4b3c6484329883d2d90120b7b32cef3f391a50dd64dc423cd5a95ffed9",
+  "expected_test_question_count": 112,
+  "category_counts": {
+    "code": 57,
+    "math": 20,
+    "table": 11,
+    "unanswerable": 24
+  },
+  "protocol_path": "configs/benchmark/phase8_heldout_protocol_v1.json",
+  "protocol_sha256": "d410febf1df08c1d56cc1562a9c31eef24cb2076892d68f985bf234be7e3dc0a",
+  "seed": 45,
+  "prompt_path": "configs/benchmark/prompt_v1.txt",
+  "prompt_sha256": "36a4ef28b0c7977d3ccb32d3d90e87a553f8e2259af5e7e7fb56743468e22cb6",
+  "judge_protocol_path": "data/benchmark/local_llm_runs/full_dev_v2_20261113/judging/judge_protocol_v2.json",
+  "judge_protocol_sha256": "4aa5f3d910ecdf312b15d082f506f4e92a435f46df6a43fbe8f734db4ed9030a",
+  "models": [
+    {
+      "role": "candidate",
+      "model_tag": "qwen3.5:4b",
+      "model_digest": "d8b0f5e9760cd1682034f292d7ef72ec46f432149be0df7574bf2d6e92e38c04",
+      "quantization": "Q4_K_M",
+      "modality": "text"
+    },
+    {
+      "role": "baseline",
+      "model_tag": "qwen3.5:2b",
+      "model_digest": "0689d44085e06d165161a8a9a1731344278cfb5aade63a3c3dbdb48ab54b130a",
+      "quantization": "Q8_0",
+      "modality": "text"
+    }
+  ],
+  "thresholds": {
+    "overall_min": 0.4,
+    "category_min": 0.35,
+    "technical_failures_max": 2,
+    "paired_gain_min": 0.05,
+    "paired_ci95_lower_must_be_gt_zero": true,
+    "bootstrap_replicates": 10000,
+    "bootstrap_seed": 20261130
+  },
+  "retrieval": {
+    "parser": "application pipeline default",
+    "embedding": "application pipeline default",
+    "ranker": "hybrid dense+BM25 reciprocal-rank fusion",
+    "top_k": 5,
+    "max_contexts": 5,
+    "include_neighbors": false,
+    "input_track": "retrieved_text_frozen",
+    "max_source_pages": 200,
+    "source_page_limit_scope": "Benchmark packet builder only; application upload default remains MAX_PAGES=50; parser/chunker/embedding/ranking behavior is unchanged.",
+    "source_page_limit_rationale": "A PDF in the frozen corpus has 75 pages; the existing MVP admission cap rejected it. This benchmark-only override admits full paper text without truncating pages."
+  },
+  "scoring": {
+    "correctness_scale": [
+      0,
+      0.5,
+      1
+    ],
+    "judge_protocol_version": "v2",
+    "provenance": "AI-only blind rubric review; not human/expert gold",
+    "citation_support_is_reported_separately": true
+  },
+  "benchmark_code_sha256": {
+    "src/benchmark/__init__.py": "130e6214d864590ee13be81681e9bf8fa6c2bcb618d002344a20dd99147eef97",
+    "src/benchmark/audit_curated.py": "65b779d6749ea753cdf09f1f0bd50974205a5a431b5b3cfb692731bbbaf34b94",
+    "src/benchmark/download_extensions.py": "b4f90bfa98497530b9d58213f7d069359d9ef251dfebced907a5bf20421030dc",
+    "src/benchmark/evidence_packets.py": "2c1ae04d53c6ac4eaeb41546db1952835aff46ad6974ac81ada620a3f2574369",
+    "src/benchmark/fetch_pdf_sources.py": "44921eea12bf255dbc8648130228028e98b00fd3f9a62b58b0661bfa018efa65",
+    "src/benchmark/generate_qasper.py": "229b791428fcfde316d27d253772ae4fe86a6ef80b3b4af4594500498b792365",
+    "src/benchmark/import_qasper.py": "5d48d5647bb8d255023ee210b13be019afd127be9871ca909ae6181324d943b4",
+    "src/benchmark/local_cli.py": "8dfc286946f6521c96834a68ca5b656905a538d527c466fcbd38c126f4146768",
+    "src/benchmark/local_common.py": "bfc65f64c281688cc379010a65aef6d6b162da41d5475e05edf64a505c90048e",
+    "src/benchmark/local_llm_adapter.py": "6bb612bfea7d261286dd89e2d194f9b5f827e3135c32d585e9fd4208a9f2a6ce",
+    "src/benchmark/prepare_pdf_review.py": "2c32926de4e29e5cb6610cf0c2f89b695711ed5ab4bf6a6a25dc846fe715a517",
+    "src/benchmark/report.py": "1f40b3557be6a1eec912344859dc34c09cc2c59db99204f014b630b57b3b6969",
+    "src/benchmark/run_pdf.py": "3d88f4093be71a1add1f8f9c17635605fdaf111610c467f272391fd824176740",
+    "src/benchmark/run_qasper.py": "afd6cc90edb7f4c60fdf1fb506dddb975e1f9a410191bf80cce5cc06126235a4",
+    "src/benchmark/runner_local.py": "45e0f4ac391b7539f916ef3d4456754532cd2e297179790979e2506ac4d746f3",
+    "src/benchmark/scoring_local.py": "b0bf2fdd5ec491766346c7c2b492271e5228c7eb823937013ac82a8d7a062025",
+    "src/benchmark/validate.py": "c733696b7ee621dfab1f0b0a1d336882d506e488b3298bdd5d96e105172b32ca"
+  },
+  "pipeline_code_sha256": {
+    "config.py": "28b7ac864db874bd14bee842e4519c81eb2bce57db727453e9848689589f95d6",
+    "src/parser.py": "3f55dde6f86c1f95bc990f7a0f603a5428e6fb2144168e8f73e906f5785b22bd",
+    "src/ingest.py": "4d6be33994a167ed1124b51aaedbbf6d3ce33dbd3162dc84958b8c9fa503df52",
+    "src/chunker.py": "5e97ebe749982aa0da9363b8c2ab82dca923de5b86f23b4cb190f23922c1866a",
+    "src/embeddings.py": "9d9044c3f3ec97f03820626e48780e1d0f00e7e6ed59f9991f23fd0d5e538b3c",
+    "src/retriever.py": "458150437bdd9728a1cbe797c78491140ec2c576a92dc707efa14638cc065c7a",
+    "src/storage.py": "fc57e8ffde4e19113c3b7cf864b07a5a1c67f78d2a8b0a82a954d9e65a7cdbff"
+  },
+  "phase6_code_sha256": {
+    "scripts/prepare_phase8_holdout_manifest.py": "a67b4e6900b1be6f20ac6c37d2b32a490b561168cab160d481073d1e33d5c7e9",
+    "scripts/freeze_phase8_candidate.py": "098bf7a2436c4d87d0f411367d4abcca15362165191a4552e9c52333ce48980a",
+    "scripts/build_phase8_heldout_packets.py": "ea86fb7e26c5d6bc5512b76d69c2fe67bb025c4c25734f3a6f3f281f7fe29b1a",
+    "scripts/prepare_phase8_heldout_reviews.py": "2cb6a8d381a4c677e0fd7f615e9f3c0bad3bca6b6365c131fbc69865b351fb6d",
+    "scripts/prepare_repeat_blind_reviews.py": "ed97955f4b04bd6ce00394d6bb69326988d741657595dfbbc10953e49022429c",
+    "scripts/benchmark_local_llms.py": "8b4e3f4fafaf41ead1b147d71c83ba49fcd9ab4276102cc5d2adae89fea5775b"
+  },
+  "phase7_dev_evidence": {
+    "report": "data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/phase7_checkpoint_partial_report_451_v1.md",
+    "report_sha256": "084285731e20645b528afb526308f4eb43967076d1520804c710209ae885359f",
+    "candidate_model": "qwen3.5:4b",
+    "baseline_model": "qwen3.5:2b",
+    "paired_mean_gain": 0.15833333333333333,
+    "bootstrap_ci95": [
+      0.07916666666666666,
+      0.2375
+    ],
+    "all_four_category_deltas_positive": true
+  },
+  "statistical_limitations": [
+    "Only 112 questions; categories are imbalanced (Math 20, Code 57, Table 11, Unanswerable 24).",
+    "Review is AI-only and not independent human/expert gold."
+  ],
+  "supersedes": "configs/benchmark/phase8_heldout_candidate_v1.json",
+  "supersedes_reason": "Packet builder manifest path correction; model selection, holdout IDs and inference protocol are unchanged."
+}

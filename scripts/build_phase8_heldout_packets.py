@@ -75,7 +75,7 @@ def build(freeze_path: Path, output_path: Path) -> dict:
     freeze, candidate, protocol, questions = _validate_freeze(freeze_path)
     if output_path.exists() or output_path.with_suffix(".manifest.json").exists():
         raise FileExistsError(f"Refusing to overwrite frozen packets: {output_path}")
-    paper_path = DATA / "curated_v1/papers.jsonl"
+    paper_path = DATA / "papers.jsonl"
     papers = {row["paper_id"]: row for row in read_rows(paper_path)}
     max_pages = int(candidate["retrieval"]["max_source_pages"])
     if max_pages < 1:
