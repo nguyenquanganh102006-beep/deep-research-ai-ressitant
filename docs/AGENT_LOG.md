@@ -1370,3 +1370,232 @@ A summary command first failed to serialize a hashtable with a numeric key; rera
 ## 2026-11-15 23:08:08 +07:00 — Push tài liệu Phase 6
 
 - Commit tài liệu `92cdce66aafa9677dbe894f949d08d8fb2633b80` đã push thành công lên `origin/main`; commit chỉ gồm README, plan, progress, candidate report và log. `data/benchmark/` vẫn untracked, không stage/commit/push.
+
+
+## 2026-11-16 00:02:57 +07:00 ? Phase 7 ??ng k? candidate v? d?ng run do RAM
+
+- Y?u c?u: ti?p t?c plan benchmark hi?n t?i sau khi Phase 6 candidate fail Code gate; kh?ng t?o plan m?i.
+- ?? ??c/??i chi?u README, plan, progress, run seed44, packet dev120, screen22 v? h??ng d?n AGENTS ? th? m?c cha; `AGENTS.md` trong project kh?ng t?n t?i. Ki?m tra packet 120 c?u, prompt/protocol/model digests, Ollama, RAM/GPU v? tr?ng th?i Git.
+- ?? preregister ba candidate `gemma3:4b`, `qwen2.5:1.5b`, `qwen3.5:4b` c?ng baseline `qwen3.5:2b`, packet Track B dev120 v? protocol seed45. Hash packet `da8127c42b4e4f79d9e04c2e14ea886f9ac1f6f38ce47ad7ee1c155e7b28af7d`; protocol `d609062ee152fc067f445cb8e95db021d3591049917e4c85dbf0334d46fdddc8`; prompt `36a4ef28b0c7977d3ccb32d3d90e87a553f8e2259af5e7e7fb56743468e22cb6`. Dry-run exit 0, t?o 120 input, kh?ng inference.
+- Commit `54713a4` ?? push l?n `origin/main`, ch? g?m README, plan, progress v? hai config; kh?ng stage/push `data/benchmark/`. Sau commit, inference ch?y v?i RAM 5,79 GiB; `gemma3:4b` t?o 17/120 prediction, 63 row `resource_ineligible`, 40 c?u ch?a c? row. RAM gi?m c?n 0,72 r?i 0,45 GiB; g?i Ctrl+C, runner tho?t exit 1. ?? `ollama stop gemma3:4b`; runner process kh?ng c?n, `ollama ps` r?ng. Checkpoint c? 80 unique IDs (17 completed + 63 resource_ineligible), gi? nguy?n, ch?a review/score; ba model c?n l?i ch?a ch?y.
+- RAM kh? d?ng m?i nh?t 6,46 GiB, c?n d??i ng??ng resume ?? xu?t 8 GiB (suy ra t? m?c t?t 5,34 GiB trong l??t v?a r?i). Gi? Git HEAD `54713a4` ?? run lock kh?p khi resume b?ng c?ng run dir v? `--resume --retry-failed`; t?i li?u/log ch?a commit ho?c push ?? kh?ng l?m ??i HEAD. `data/benchmark/` v?n local, kh?ng stage.
+- T?i li?u c?p nh?t: `README.md`, `docs/LOCAL_LLM_BENCHMARK_PROGRESS.md`, `plan/PLAN_BENCHMARK_LOCAL_LLM_DEEPRESEARCH.md`; config prereg ?? n?m trong commit tr?n. Ki?m tra hash consistency v? dry-run ??t; `git diff --check` exit 0 tr??c log update, ch? c? c?nh b?o line ending LF/CRLF. Kh?ng ch?y test suite, kh?ng score/review d? li?u partial.
+- C?c thao t?c l?i/kh?ng kh?p ?? x? l?: t?m nh?m `configs/benchmark/protocol_v1.yaml` (repo d?ng JSON); `rg` nh?m th? m?c `scripts/benchmark` (???ng d?n ??ng l? `scripts`/`src`); m?t truy v?n coi `dry_run.json` d?ng list nh? object; l?n in manifest ??y ?? b? c?t do ch?a license d?i; m?t script prereg tr??c ?? l?i c? ph?p tr??c khi ghi file. Kh?ng thao t?c l?i n?o x?a ho?c ghi ?? d? li?u.
+- C?n l?i: ??i RAM tr?ng ?n ??nh ?8 GiB, resume ??ng manifest/HEAD, ho?n t?t c?c model, r?i m?i t?o blind AI reviews v? score. Kh?ng d?ng test frozen 268 c?u; final test ti?p theo c?n held-out m?i.
+
+- Hiệu đính UTF-8 cho mục trên: payload PowerShell lần đầu chưa đặt UTF-8 nên dấu tiếng Việt thành `?`; giữ nguyên lịch sử append-only và bổ sung bản diễn giải chuẩn. Yêu cầu là tiếp tục plan benchmark hiện tại sau Phase 6 gate fail. Đã đọc README/plan/progress và kiểm tra packet dev120, seed44, screen22, model digests, RAM/GPU/Ollama; đăng ký ba candidate và baseline, dry-run 120 input đạt, commit/push prereg `54713a4`. Inference `gemma3:4b` chạy từ snapshot RAM 5,79 GiB rồi dừng an toàn vì RAM xuống 0,45 GiB: 17 prediction completed, 63 `resource_ineligible`, 40 chưa chạy; checkpoint được giữ, Ollama unload, không review/score, model khác chưa chạy. Hiện RAM khoảng 6,31 GiB, Ollama rỗng. File tài liệu `README.md`, `docs/LOCAL_LLM_BENCHMARK_PROGRESS.md`, `plan/PLAN_BENCHMARK_LOCAL_LLM_DEEPRESEARCH.md` còn local để giữ HEAD `54713a4` khớp run lock; `data/benchmark/` không stage. Hashes, dry-run và `git diff --check` đạt; cảnh báo duy nhất là LF/CRLF. Lệnh thăm dò sai path/schema và script prereg lỗi cú pháp đều không ghi/xóa dữ liệu; một output manifest dài bị cắt. Việc còn lại: chờ RAM trống ổn định ít nhất 8 GiB rồi resume cùng run dir bằng `--resume --retry-failed`, sau đó review mù AI và score; không dùng test frozen 268 câu.
+
+- Bổ sung lúc 2026-11-16 00:07:29 +07:00: RAM rơi còn 3,61 GiB ngay trước lệnh chạy `qwen2.5:1.5b`; startup guard 5 GiB chặn trước inference. Chờ thêm 15 giây vẫn 3,61 GiB; `ollama ps` rỗng, không có runner. Không chạy candidate nhẹ hay model nào khác. README/plan/progress đã cập nhật trạng thái này; giữ tài liệu và log chưa commit/push để run manifest tiếp tục khớp HEAD `54713a4`. Tiếp tục chỉ khi RAM ổn định ≥8 GiB trong 60 giây.
+
+## 2026-11-29 18:55:23 Asia/Saigon — Chấm blind AI-only 11 case code
+- Yêu cầu: chấm packet blind theo protocol; chỉ đọc hai file được chỉ định, không mở dữ liệu run/prediction hay thông tin nhận diện model.
+- Đã làm: đọc lind_code_v1.jsonl và judge_protocol_v2.json; chấm 11 case, ghi file JSON map mới không overwrite.
+- File: data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_code_decisions_seed45_raw_v1.json.
+- Kiểm tra: count=11; schema=valid; SHA-256 $digest.
+- Ghi chú: một lệnh đọc ban đầu gõ nhầm đường dẫn; lệnh thất bại trước khi mở file, sau đó đọc đúng hai file được phép. Không còn việc dở.
+
+
+## 2026-11-29 19:01:32 +07:00 — Phase 7 resume, blind review và partial score
+
+- Yêu cầu/steering: tiếp tục benchmark trong plan hiện tại; người dùng xác nhận startup gate là RAM trống 6 GiB, thay cho biên 8 GiB thận trọng đã được ghi ở lượt trước.
+- Kiểm tra trạng thái đầu lượt: HEAD `54713a4` vẫn khớp `manifest.json`; không có runner/model active. Ollama được khởi động khi gọi kiểm tra `ollama ps`, nhưng không có model nạp. RAM ban đầu 3,81 GiB; artifact/run checkpoint vẫn local.
+- Inference resume #1: quan sát RAM >6 GiB đủ 60 giây (6,59–6,69), bắt đầu ở 6,67 GiB với `--resume --retry-failed`. Gemma đạt 32/120 completed; RAM rơi qua 1,88 GiB, nên Ctrl+C rồi `ollama stop`. Inference resume #2: quan sát 7,38–7,43 GiB trong 60 giây; bắt đầu ở 7,38. Checkpoint tăng lên 51 completed. RAM chạm 0,92 GiB, runner dừng, model unload. Latest prediction state: 51 completed (40 Math, 11 Code), 29 `resource_ineligible` (16 Code, 13 Table), 40 case chưa có record. Không có baseline/candidate khác inference. Run lock giữ HEAD `54713a4`.
+- Lượt đo kế tiếp: RAM giảm từ 7,37 xuống 4,79–4,88 GiB trong 60 giây, gate 6 GiB không đạt nên không launch model. Snapshot sau đó 4,73 và 4,28 GiB; `ollama ps` rỗng. Không đóng process người dùng. Một lần filter runner khớp nhầm chính câu lệnh PowerShell; sửa thành lọc process `python.exe`, xác nhận không có runner. Một lần Python stdout lỗi cp1252 khi in ký tự Greek; chạy lại stdout UTF-8. Hai patch docs lỗi context không ghi file; chia thành patch nhỏ rồi áp dụng thành công. Một tìm đoạn progress bằng Python thất bại do tìm sai heading; không sửa file.
+- Blind review: tạo ba batches model-ẩn cho các prediction completed. Luna Max tạo decision maps 17 + 15 + 8 Math và 11 Code; từng map xác minh ID khớp blind packet. Ghi 51 receipts bằng `emit_repeat_blind_reviews.py`; tất cả 51 review_id duy nhất, receipt hashes trỏ đúng judge protocol SHA `4aa5f3d910ecdf312b15d082f506f4e92a435f46df6a43fbe8f734db4ed9030a`. Primary assistant audit đủ 7 review_id theo quy tắc first-eight-hex mod 5. Hai decision citation được sửa ở effective overlays: nếu model answer không có citation trang cụ thể dạng `[Trang N]`/`[Page N]`, `citation_supported` phải null; raw decision JSON được giữ nguyên. Audit mẫu không đổi correctness.
+- Scoring chỉ trên Math/Code đã chạy: Math 40/40 completed/reviewed, correctness 0,2875 (không runtime failure). Code 11/27 completed/reviewed, correctness 0,636 trên output; correctness eligible 0,259 vì 16 runtime resource failures. Table: 13 resource failure, 18 chưa record; Unanswerable: 22 chưa record. Tạo report provisional `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/phase7_partial_category_report_v1.md` và JSON metrics; SHA JSON `cf95839a317c910ea9f311658a2b0c40911199144aa1415bf367c49bf09bd35f`, Markdown `edccde21093d18981945f4518dc3d02ab5dd0c34d9305edde351c9f080d134ed`. Đây chưa phải full-run score, baseline pair hay candidate gate.
+- Tài liệu local đã cập nhật: `README.md`, `docs/LOCAL_LLM_BENCHMARK_PROGRESS.md`, `plan/PLAN_BENCHMARK_LOCAL_LLM_DEEPRESEARCH.md`; không commit/push vì inference manifest còn khóa HEAD `54713a4`. `data/benchmark/` không stage. Không chạy test suite; chỉ dry-run/runner, review/receipt validation và scoring partial. Không dùng test frozen 268 câu.
+- Kiểm tra cuối: decision maps khớp 51 blind IDs; receipt coverage 51/51; packet/prompt/protocol hashes consistent; Ollama không nạp model. `git diff --check` có một trailing-whitespace warning ở mục code-review log được append trong lượt này; giữ nguyên lịch sử append-only, không sửa/xóa mục cũ và ghi nhận vấn đề tại đây. Một mục log trước đó có encoding/placeholder chưa chuẩn; entry này ghi lại trạng thái và digest đã xác minh đầy đủ.
+- Còn lại: chờ RAM trống ổn định ≥6 GiB trong 60 giây, resume cùng run dir bằng `--resume --retry-failed`; dừng nếu RAM runtime chạm 2 GiB. Giữ HEAD `54713a4` tới khi inference kết thúc. Hoàn tất bốn model/120 cases, review mù toàn bộ, score category + paired baseline và candidate decision; bộ test 268 câu vẫn đóng.
+
+## 2026-11-29 20:41:02 Asia/Saigon — Review incremental6 MATH/CODE
+- Yêu cầu: blind AI-only review 51 MATH và 27 CODE theo judge_protocol_v2; không tra cứu identity, không mở run/config, không browse hay inference.
+- Đã đọc: hai blind packet incremental6 và judge_protocol_v2.json. Đã tạo hai decision map: phase7_partial_incremental6_math_decisions_seed45_raw_v1.json và phase7_partial_incremental6_code_decisions_seed45_raw_v1.json.
+- Kiểm tra: UTF-8/JSON hợp lệ; packet coverage chính xác 51/51 và 27/27; fields, claim length, source và cited_pages đều đạt. SHA-256 MATH 185dd89b85c83ff100480d62b28b24ccaae3e4508cd56abcbe1b56715da2603b; CODE e5f2c2094b9361588c064a78f0cf9467ae8722922303cf3c9bc7b9bb1727f579.
+- Còn lại: không. ID cần cân nhắc thêm: code-0058 do evidence không nêu rõ bước Algorithm 1.
+
+## 2026-11-29 20:55:59 Asia/Saigon — Blind review incremental7 Math
+- Yêu cầu: chấm mù 21 câu Math theo judge_protocol_v2, chỉ dùng blind_math_v1.jsonl và protocol; không mở prediction/manifest, không tra cứu model.
+- Đã tạo phase7_partial_incremental7_math_decisions_seed45_raw_v1.json.
+- Kiểm tra: JSON/UTF-8 hợp lệ; 21/21 review_id khớp packet; schema, claim length và cited_pages trong allowed_pages đều hợp lệ. Phân bố: 0=8, 0.5=5, 1=8. SHA-256: 098f7a7a1fe2e9fe32a332d42f29d87324655e8ed44a0c2983bdd743079b71ce.
+- Còn lại: không.
+
+## 2026-11-29T20:56:18+07:00 — Blind review Phase 7 incremental8 Math
+- Yêu cầu: chấm mù đúng 7 câu Math theo blind packet và judge protocol; không tra danh tính model hay mở prediction/manifests.
+- Đã đọc packet `deep-research-ai-ressitant/data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_incremental8_blind_v1/blind_math_v1.jsonl` và protocol `deep-research-ai-ressitant/data/benchmark/local_llm_runs/full_dev_v2_20261113/judging/judge_protocol_v2.json`; lần chạy đầu thất bại do đường dẫn `.venv` không tồn tại, lần tiếp theo thiếu tzdata, sau đó đọc/ghi thành công bằng `py -3` và offset +07:00.
+- Đã tạo raw decision map bất biến `deep-research-ai-ressitant/data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_incremental8_math_decisions_seed45_raw_v1.json`; coverage 7/7; phân bố correctness 1=2, 0.5=2, 0=3; SHA-256 `6319a73df725eda5bfcbf1fc2823b1778b1c05ef46fc3afa2e0cad0969ba4123`.
+- Kiểm tra: JSON parse lại được, UTF-8 round-trip, không có replacement character, đủ ID và trang trích dẫn đều trong allowed_pages. Còn cần parent audit: math-0138 (công thức đầu sai nhưng ma trận sau đúng), math-0133 (thiếu số trọng số), math-0139 (bỏ baseline 1.2%).
+
+## 2026-11-29 21:07:15 +07:00 | Phase 7 incremental9 blind review
+
+- Request: blind-review 19 Code and 1 Math cases using only the two incremental9 blind packets and judge_protocol_v2; create immutable raw decision maps, validate them, and flag boundary cases.
+- Actions: read only the allowed packets and protocol; initial combined display was truncated, so re-read in smaller batches; judged claim support and citations against supplied evidence; wrote new UTF-8 decision maps without overwriting existing files.
+- Files: `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_incremental9_code_decisions_seed45_raw_v1.json`; `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_incremental9_math_decisions_seed45_raw_v1.json`.
+- Validation: exact coverage 19/19 Code and 1/1 Math; required decision fields, allowed-page citations, claim lengths, JSON parse, UTF-8 decode and no replacement/question-mark encoding checked; SHA-256 recorded in task report.
+- Parent audit cases: Code code-0038 p/q contradiction; code-0039 and code-0057 false refusals; code-0046 unsupported O(log N) comparison; code-0065 omitted penalty-to-constraint distinction; code-0043 off-by-one walk length; code-0044 omitted k/d meanings; code-0060 visible output truncation; code-0061 citation to disallowed page 4; Code code-0093 unsupported stability/safety rationale.
+- SHA-256: Code `2e5d4a92e6887adf1fdf7140de0bd02a7c9c98069484d346098714cde1635766`; Math `253e9058c98ebc12a9c657ccde3a73f7ca1ec94eef93951fc3f6981340b30894`.
+
+## 2026-11-29T21:10:53+07:00 — Blind review Phase 7 incremental11 Code + Table
+- Yêu cầu: review mù 2 Code và 4 Table; chỉ dùng hai blind packet incremental11 và judge protocol v2, không mở predictions/manifests hay suy đoán model.
+- Đã đọc packet Code/Table và protocol; đọc lại phần cuối answer table-0014 vì lượt in đầu bị cắt.
+- Đã ghi raw maps bất biến: `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_incremental11_code_decisions_seed45_raw_v1.json` (2/2, 1/0.5/0 = 1/1/0, SHA-256 `7b059ed0265bc76f75e5e61410b73e1128dd7f5d71213384dd02cc57129dfff3`) và `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_incremental11_table_decisions_seed45_raw_v1.json` (4/4, 1/0.5/0 = 1/0/3, SHA-256 `d7086821ccd966f22b5c3613e9200012511ff0685853d807fbde6e25f8976b31`).
+- Kiểm tra thành công: JSON parse, UTF-8 round-trip/no replacement chars, coverage chính xác, schema đầy đủ, cited_pages nằm trong allowed_pages. Một lần validation phụ thất bại do yêu cầu từ khóa tiếng Việt không có trong map Table; kiểm tra schema/encoding sau đó đều đạt.
+- Ca ranh giới cần parent audit: code-0101 (thành phần yêu cầu đúng nhưng biểu thức tổng objective mâu thuẫn dấu value loss; chấm 0.5); table-0012 (từ chối dù Table 3 có số liệu trong packet); table-0014 (answer bị truncate và nhầm số thứ hai của SQuAD, vẫn sai trên phần hiển thị).
+
+### 2026-11-29 21:10 +07:00 — Blind review incremental10 Code (6)
+- Yêu cầu: chấm mù 6 câu Code theo judge protocol v2; chỉ dùng blind packet và protocol, không mở dự đoán hay danh tính model.
+- Đã làm: đọc packet/protocol, tạo decision map raw; không sửa input, queue, hoặc cấu hình.
+- File liên quan: `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_incremental10_blind_v1/blind_code_v1.jsonl`, `data/benchmark/local_llm_runs/full_dev_v2_20261113/judging/judge_protocol_v2.json`, `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_incremental10_code_decisions_seed45_raw_v1.json`.
+- Kiểm tra: JSON/UTF-8 hợp lệ; bao phủ đúng 6/6 ID; schema, uniqueness claims, và cited_pages trong allowed_pages hợp lệ. Phân bố correctness: 0 = 2, 0.5 = 3, 1 = 1. SHA-256: b3da73e5ed73245c4b83c3d42aa994394678089601b497e029a03242e0a8379d.
+- Cần audit: code-0097, code-0099, code-0096 do câu trả lời có kết luận đúng nhưng kèm nhận định mâu thuẫn/sai.
+
+## 2026-11-29 21:12:05 +07:00 | Phase 7 incremental12 blind Table review
+
+- Request: blindly review 6 Table cases using only the incremental12 blind packet and judge_protocol_v2; create an immutable raw decision map and validate coverage/schema/UTF-8/SHA.
+- Actions: read only the allowed packet and protocol; scored table lookups, arithmetic, and claim-level citations against supplied evidence; wrote a new UTF-8 raw map without overwriting an existing file.
+- File: `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_incremental12_table_decisions_seed45_raw_v1.json`.
+- Validation: exact coverage 6/6; schema, allowed cited_pages, claim lengths, JSON parse, UTF-8 decode and encoding markers checked; SHA-256 `39cb604397f4043da62e2ea89002d5485285a1ff5fd0b0e0fb65ceccdad2e419`.
+- Parent audit: table-0019 has an allowed_pages [7] versus retrieved relevant Table 8 evidence on page 13 mismatch; table-0016 gives the requested Avg but mislabels the slash-separated MNLI cell as MNLI/QNLI.
+## 2026-11-29T21:25:29+07:00 — Tiếp tục Phase 7, rồi dừng theo yêu cầu
+
+**Yêu cầu:** tiếp tục plan benchmark local LLM; giải thích gate RAM 6 GiB cho model 4B; sau đó người dùng yêu cầu dừng.
+
+**Đã làm:**
+- Đọc lại README, progress, plan, run manifest/predictions/review artifacts; checkpoint mới nhất: Gemma 91/120 completed + 29 `resource_ineligible`, Qwen2.5 1.5B 120/120, Qwen3.5 4B 77/120, Qwen3.5 2B 0/120. Tổng 288 output completed.
+- Đối chiếu và audit các decision mù mới, gồm code-0096/0097/0099 và table-0015…0020. Ghi nhận packet table-0019 có `allowed_pages=[7]` nhưng retrieved evidence cũng chứa Table 8 ở trang 13; model đọc nhầm cột MNLI thành RTE. Không đổi nhãn dữ liệu gốc.
+- Emit 38 receipt cho incremental9–12: Code/Math 19+1; Code 6; Code/Table 2+4; Table 6. SHA-256: code-i9 `a92bb592ab3c0a59dbec7bfd36460ae1863ba6dd4a9a713265b20a26061164a5`, math-i9 `216874dbda7b399eeb043238a2c9f00791967c05ce315fc1c359154c30d7db23`, code-i10 `b06f9fd19932e485a7188bf98243667c65b89ee1b9ef2502be354264395ea1ab`, code-i11 `808608e1a7b33f422f6866c501280925196804f51abd276f48894e43c93708c6`, table-i11 `ea25ca539c72c14bbe87e0cde6b8690bed7e76cb7c5aeb25f5a243c2851c333d`, table-i12 `5b8310edba1e4d2a8f65c9db091ddc1f0e67e1324990e56f589e8eddcff9fec8`. Protocol hash khớp `4aa5f3d910ecdf312b15d082f506f4e92a435f46df6a43fbe8f734db4ed9030a`.
+- Kiểm tra coverage: review template có 288 ID duy nhất; 288 receipt duy nhất, không thiếu/trùng. Toàn bộ là AI-only, không phải human/expert gold.
+- Cập nhật README, `docs/LOCAL_LLM_BENCHMARK_PROGRESS.md`, và `plan/PLAN_BENCHMARK_LOCAL_LLM_DEEPRESEARCH.md` theo checkpoint và trạng thái tạm dừng RAM. `git diff --check` PASS; không chạy test, không commit/push.
+- Thử ba startup RAM gate 6 GiB/60 giây; cả ba trượt. Các cửa sổ lần lượt có mẫu 5.80–6.26 GiB; 5.42–6.48 rồi 5.58 GiB; 6.36→6.41→6.42→6.41→6.23→5.24 GiB. Snapshot cuối 2.65 GiB. `ollama ps` rỗng; không có tiến trình benchmark runner; không dừng tiến trình/app của người dùng. Không resume inference.
+
+**Files/artifacts:** `README.md`, `docs/LOCAL_LLM_BENCHMARK_PROGRESS.md`, `plan/PLAN_BENCHMARK_LOCAL_LLM_DEEPRESEARCH.md`; sáu receipt sidecars và blind-review maps trong `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/`. Dataset/run gốc và prediction history được giữ nguyên.
+
+**Lỗi/thao tác còn lại:** có một lượt gọi poll bị abort trước dispatch; truy vấn JSONL đầu tiên và một phép so coverage sai giả định schema nên lỗi parse/KeyError; lệnh PowerShell liệt kê tiến trình ban đầu lỗi cú pháp; một lần in Unicode lỗi encoding; patch đầu tiên không khớp CRLF. Đã sửa cách đọc/đối chiếu, đặt UTF-8, cập nhật file theo dòng giữ CRLF; không có lỗi nào làm đổi dữ liệu benchmark. Phase 7 chưa hoàn tất; chỉ tiếp tục inference khi RAM trống giữ ≥6 GiB đủ 60 giây, giữ watchdog dừng trước 2.5 GiB. Theo yêu cầu mới nhất, công việc đã dừng.
+## 2026-11-29T23:54:51+07:00 — Tiếp tục Phase 7 sau resume
+
+**Yêu cầu:** tiếp tục plan từ checkpoint Phase 7.
+
+**Đã làm:**
+- Xác nhận checkpoint vẫn là Gemma 91/120 + 29 `resource_ineligible`, Qwen2.5 1.5B 120/120, Qwen3.5 4B 77/120, Qwen3.5 2B 0/120; review receipts 288/288; không có metrics.json/report.md tổng quát trước khi tạo checkpoint report.
+- Startup gate qua 60 giây với RAM 6,59–6,81 GiB. Trước khi nạp model đã kiểm tra HEAD/manifest Git SHA `54713a4c86d0ed32545da8c4e43b15bedd941266`, packet/protocol/prompt SHA, pipeline-code hashes và bốn Ollama digests; đều khớp. Disk free khoảng 64 GiB. File `preflight_current/preflight.json` chứa trạng thái cũ `not_installed`; xác nhận runner chỉ dùng file này ở chế độ `--model-set all-ready`, còn lệnh resume dùng `--models` cụ thể.
+- RAM giảm 7,12 → 2,12 GiB trước model load, sau đó 1,03 → 0,95 → 0,67 GiB. `ollama ps` rỗng, không có process benchmark. `vmmemWSL` khoảng 4,69 GiB; Docker Desktop đang chạy CVAT/Kafka và các container liên quan. Chỉ kiểm tra, không dừng workload người dùng; không chạy inference.
+- Tạo báo cáo partial có version riêng bằng hàm `scoring_local.summarize`, chỉ chấm completed outputs có receipts; pending/unrecorded tách riêng, `resource_ineligible` tách riêng, không đưa ra candidate decision hay paired comparison. Model totals: Gemma 91 completed/29 resource failures; Qwen2.5 120; Qwen3.5 4B 77/43 pending; Qwen3.5 2B 0/120 pending. Bucket correctness khớp completed/reviewed cho từng category; receipt IDs 288/288 duy nhất.
+- Artifacts: `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/phase7_checkpoint_partial_report_288_v1.md` SHA-256 `58a535da9cd93fa7e0aec761a4c541a0803068acbd2c3f35b948d655527a3998`; `phase7_checkpoint_partial_metrics_288_v1.json` SHA-256 `a9114983d7a56b4b2a0874686cd071cc964ff41d4bc2ebde1fd6a8c8ef010e48`.
+- Cập nhật README, `docs/LOCAL_LLM_BENCHMARK_PROGRESS.md`, `plan/PLAN_BENCHMARK_LOCAL_LLM_DEEPRESEARCH.md` để ghi partial report và trạng thái RAM; `git diff --check` PASS. Không chạy test, không commit/push.
+
+**Lỗi/thao tác còn lại:** một lần dump toàn bộ preflight/license/smoke bị output truncation; thay thế exact-text tiếp theo không tìm thấy một dòng do nội dung progress đã đổi, đã kiểm tra và cập nhật theo prefix. Không làm đổi dữ liệu benchmark. Inference Phase 7 chưa hoàn tất; tiếp tục cùng run chỉ khi RAM trống giữ ≥6 GiB trong 60 giây và kiểm tra lại trước model load. Docker/CVAT/Kafka vẫn đang hoạt động, nên không tự tắt để lấy RAM.
+## 2026-11-30T11:02:09+07:00 — Review mù incremental13 Unanswerable
+
+**Yêu cầu:** chấm 2 packet Unanswerable mới theo judge protocol đã khóa.
+
+**Đã làm:** đọc protocol và đúng 2 blind packets; chấm `negative-0026` (đúng từ chối nêu ID) và `negative-0025` (từ chối đúng cỡ mẫu nhưng nhầm Task 2 với so sánh GT, cho 0,5); tạo raw decision map keyed by `review_id`, chưa emit receipt. Xác nhận exact coverage 2/2, schema, claim length/citation pages và protocol SHA-256 `4aa5f3d910ecdf312b15d082f506f4e92a435f46df6a43fbe8f734db4ed9030a`.
+**Artifact:** `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_incremental13_unanswerable_decisions_seed45_raw_v1.json` SHA-256 `d5e04b74179f70bd2c4c15d20831f0fa39a213e0c47fbf8b80e75f09fae1c637`. Không sửa packet, prediction, nhãn nguồn hoặc code.
+
+**Lỗi/việc còn lại:** lần đọc đầu dùng sai workdir (thư mục lặp tên project); chạy lại ở project root thành công. Parent cần audit rồi emit receipt nếu đồng ý.
+
+## 2026-11-30T11:08:41+07:00 ? Ch?m m? 11 packet Table incremental13
+- Y?u c?u: ?p d?ng frozen judge protocol cho 11 packet model-blind; t?o raw decision map, kh?ng emit receipts v? kh?ng s?a packet/evidence.
+- ?? l?m: ??i chi?u c?u tr? l?i v?i retrieved evidence v? rubric; ghi nh?n 3 false refusal, 1 table/evidence mismatch (`evidence_missing`), c?ng c?c l?i ??c b?ng/metric; t?o `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_incremental13_table_decisions_seed45_raw_v1.json`.
+- Ki?m tra: ??ng 11/11 review_id; schema, enum/ki?u tr??ng, claims ?240 k? t? v? cited_pages ? allowed_pages ??u PASS. Blind packet SHA-256 `41df038d3b6507681174b62868689fef4590969d1787ae02ae8dcadccdc4c6a1`; protocol SHA-256 `4aa5f3d910ecdf312b15d082f506f4e92a435f46df6a43fbe8f734db4ed9030a`; raw map SHA-256 `b3b6268727414f9ebb3bcb60ef0bb0fa22216e06cd6fd9b257d755388483f028`. Kh?ng t?o receipt, kh?ng s?a packet ho?c d? li?u ngu?n.
+
+## 2026-11-30T11:24:24+07:00 ? Ch?m m? 5 packet Table incremental14
+- Y?u c?u: ?p d?ng frozen protocol cho 5 packet model-blind; t?o raw map, ki?m UTF-8; kh?ng emit receipts.
+- ?? l?m: ch?m ??ng ph?m vi packet/protocol; ghi nh?n kh?c bi?t ??n v? percentage-point, m?t l?i nh?m Table 3/Table A3 k?m FLOPs/Tokens, v? m?t c?u ??ng quan h? nh?ng thi?u ?? ch?nh.
+- Ki?m tra: ??ng 5/5 review_id; schema, claims ?240 k? t?, cited_pages ? allowed_pages ??u PASS. UTF-8 round-trip ch?nh x?c, kh?ng c? k? t? thay th? U+FFFD; s? d?u h?i gi? nguy?n. Packet SHA-256 `5a1a290d63af5eb1d3a74e99f1ec7f5aba9110941be1c1dd3818a2e07cbe95c9`; protocol SHA-256 `4aa5f3d910ecdf312b15d082f506f4e92a435f46df6a43fbe8f734db4ed9030a`; raw map SHA-256 `9d0a00acef0442737183f7d3c07e011de68b085551c0d42e1cf8a7ccc1b73935`. Kh?ng s?a packet/evidence, kh?ng t?o receipts.
+
+## 2026-11-30T11:26:02+00:00 ? Blind review incremental14 Unanswerable (6)
+
+**Y?u c?u:** ch?m ??ng 6 packet m? theo `judge_protocol_v2.json`; ch? d?ng packet v? protocol, kh?ng xem prediction/manifests/model identity; kh?ng ph?t receipt.
+
+**?? l?m:** t?o raw decision map UTF-8 keyed by `review_id`; x?c nh?n coverage 6/6, schema, claim ?240 k? t? v? m?i `cited_pages` thu?c `allowed_pages`. ?i?m: 3?1, 1?0.5, 2?0. Boundary cases: negative-0035 t? ch?i chi ti?t subset d? packet c? Table A1; negative-0027 nh?m 50k/5k v? k?t th?c d?; negative-0036 l?n MMLU v?i MassiveText.
+
+**Artifact:** `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_incremental14_unanswerable_decisions_seed45_raw_v1.json` SHA-256 `ad5364f9a2d3a142049526f956b9dc7735a3d08465dbf39258d1337d92888e05`. Protocol SHA-256 `4aa5f3d910ecdf312b15d082f506f4e92a435f46df6a43fbe8f734db4ed9030a`.
+
+## 2026-11-30T11:28:49+07:00 ? Ch?m m? 3 packet Table incremental15
+- Y?u c?u: ?p d?ng frozen protocol cho 3 packet model-blind; t?o raw map, kh?ng emit receipts.
+- ?? l?m: ??i chi?u packet v?i rubric/evidence; x? l? false refusal ? Table 1, nh?m h?ng/Avg ? Table 4 (output truncate) v? l?i comparison reversal trong claim ph? c?a Table 5. B?n nh?p ??u b? l?ch ID th? ba khi validate; ?? thay b?ng ??ng ID trong packet tr??c khi ho?n t?t.
+- Ki?m tra: ??ng 3/3 review_id; schema, claims ?240 k? t?, cited_pages ? allowed_pages ??u PASS. Packet SHA-256 `e36919865a9672118d210962e8fcb525b0c224282e461364639a688d21b0354d`; protocol SHA-256 `4aa5f3d910ecdf312b15d082f506f4e92a435f46df6a43fbe8f734db4ed9030a`; raw map SHA-256 `f82d67cffc2b7705df830e83a1ea997c8f1e52bf91ffa95af655bda4ea7b5929`. Kh?ng s?a packet/evidence v? kh?ng t?o receipts.
+
+## 2026-11-30T11:31:18+00:00 ? Blind review incremental15 Unanswerable (9)
+
+**Y?u c?u:** ch?m ??ng 9 packet m? theo `judge_protocol_v2.json`; ch? d?ng packet v? protocol, kh?ng xem prediction/manifests/model identity; kh?ng ph?t receipt.
+
+**?? l?m:** t?o raw decision map UTF-8 keyed by `review_id`; ki?m tra coverage 9/9, schema, claim ?240 k? t? v? m?i `cited_pages` thu?c `allowed_pages`. ?i?m: 5?1, 4?0.5. Boundary cases: negative-0062 b? qua ng? c?nh WIT ? c?c chunk kh?c nh?ng ??ng khi kh?ng suy PII; negative-0064 g?n nh?m s? li?u b?ng; negative-0039 b? caveat leakage cho language-modeling; negative-0061 nh?m Table 5/6; negative-0059 g?n 500k query cho citation trang 4 d? s? n?y ? premise c?u h?i.
+
+**Artifact:** `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_incremental15_unanswerable_decisions_seed45_raw_v1.json` SHA-256 `3527cb39183a58a913311993f4926e85faaf18abca4f6f69d9c54b1c9d86b93c`. Protocol SHA-256 `4aa5f3d910ecdf312b15d082f506f4e92a435f46df6a43fbe8f734db4ed9030a`.
+
+## 2026-11-30T11:31:58+07:00 ? Hi?u ch?nh timestamp log review
+
+**Hi?u ch?nh:** timestamp incremental14 `2026-11-30T11:26:02+00:00` t??ng ?ng Asia/Saigon `2026-11-30T18:26:02+07:00`; incremental15 `2026-11-30T11:31:18+00:00` t??ng ?ng `2026-11-30T18:31:18+07:00`. Python gi? offset UTC sau ph?p c?ng m?i gi?; hai raw map v? SHA-256 kh?ng thay ??i.
+
+## 2026-11-30T11:32:17+07:00 ? Ch?nh l?i ph?p ??i timestamp
+
+**Correction to previous timestamp note:** Asia/Saigon gi? ??ng cho hai m?c l? `2026-11-30T11:26:02+07:00` v? `2026-11-30T11:31:18+07:00`; ph?n b? sung li?n tr??c ?? c?ng th?m 7 gi? l?n th? hai. Hash v? nh?n ??nh gi? kh?ng ??i.
+
+## 2026-11-30T11:36:15+07:00 ? Blind review incremental16 Unanswerable (5)
+
+**Y?u c?u:** ch?m ??ng 5 packet m? theo `judge_protocol_v2.json`; ch? d?ng packet v? protocol, kh?ng xem prediction/manifests/model identity; kh?ng ph?t receipt.
+
+**?? l?m:** t?o raw decision map UTF-8 keyed by `review_id`; ki?m tra coverage 5/5, schema, claim ?240 k? t? v? m?i `cited_pages` thu?c `allowed_pages`. ?i?m: 0?3, 0.5?2. Boundary cases: code-0017 suy di?n terminal/bootstrap; code-0015 n?u PyTorch-TRPO ngo?i evidence; code-0016 ??ng l? kh?ng c? cap nh?ng m? t? sai ph?m vi excerpt; code-0012 th?m quy t?c first-step ngo?i paper; code-0018 nh?p advantage v?i ratio r_t.
+
+**Artifact:** `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_incremental16_unanswerable_decisions_seed45_raw_v1.json` SHA-256 `2a69f2ddd12c06d579de0c72c52774b95d8787d630da4d950382f253b9a4af78`. Protocol SHA-256 `4aa5f3d910ecdf312b15d082f506f4e92a435f46df6a43fbe8f734db4ed9030a`.
+
+## 2026-11-30T11:40:54+07:00 ? Review m? Math incremental16 (35 c?u)
+- Y?u c?u: ch?m theo judge_protocol_v2; ch? d?ng blind packet v? protocol, kh?ng ph?t receipts.
+- ?? l?m: ghi raw map UTF-8 t?i `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_incremental16_math_decisions_seed45_raw_v1.json`; ??i chi?u packet/protocol v? append log n?y.
+- Ki?m tra: coverage 35/35, schema/pages/claim lengths h?p l?; scores 7?1, 11?0.5, 17?0; UTF-8 round-trip OK. SHA-256 raw `2fe625b550d83c555a5cd6ee6f904439b07c8eedfbc146d267b2ad89f75628b4`; packet `57ff1d0d2f537fec7335dc482ce8b486226cf3aed456341c74ac5e16729ea0fe`; protocol `4aa5f3d910ecdf312b15d082f506f4e92a435f46df6a43fbe8f734db4ed9030a`.
+- C?n l?i: kh?ng ph?t receipts theo scope.
+
+## 2026-11-30T11:47:44+07:00 - English adjudicated copies, incremental14-16 Unanswerable
+
+**Request:** re-audit 20 raw decisions using only blind packets and the frozen judge protocol; preserve raw maps, create UTF-8 English copies, emit no receipts.
+
+**Work:** created 3 clean maps and an adjudication ledger; checked exact coverage 6/6, 9/9, 5/5, schema, allowed_pages, and claim length <=240 characters. No score or decision-label changes. First generation pass stopped when a non-ASCII quote failed the clean-text check; outputs were regenerated in ASCII-safe English and raw/source data stayed unchanged.
+
+**Outputs:** ledger `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_incremental14_15_16_unanswerable_adjudication_ledger_v1.json` SHA-256 `7664188f9e2d8d6ba1ecce2b385cbc6ffd32af51ba2ab3ff9fc02e232b0468e8`; maps: `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_incremental14_unanswerable_decisions_seed45_adjudicated_en_v1.json` SHA-256 `1f02bc8b3f9a9478da8080410c5871855e89fdd7c40bbc647b817e00449cecd1`; `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_incremental15_unanswerable_decisions_seed45_adjudicated_en_v1.json` SHA-256 `d7478d7520461d67c5aa14c67dbcac90be82f6f55c6e3972adc2cf003471bbbf`; `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_incremental16_unanswerable_decisions_seed45_adjudicated_en_v1.json` SHA-256 `14860d0ec67df8c7efa329cda7517914bcb6e3555fca086c144b9e227fd53645`. Input packet/raw/protocol hashes are recorded per group in the ledger.
+
+## 2026-11-30T12:39:39+07:00 | R? so?t blind Table incremental17
+
+- Y?u c?u: T?o raw decision map m? cho 31 m?c Table, ch? d?a tr?n `blind_table_v1.jsonl` v? `judge_protocol_v2.json`; kh?ng s?a packet ngu?n, kh?ng ??c raw predictions/manifests/identity, kh?ng ph?t receipts.
+- ?? l?m: ??nh gi? 31 `review_id`, vi?t 67 claim-level judgments b?ng ti?ng Anh v?o `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_incremental17_table_decisions_seed45_raw_v1.json`; ghi l?i tr??ng h?p `table-0096`: evidence chunk `p0005-c001` c? Table1 trong retrieved input d? `allowed_pages=[15]` (h?n ch? cite kh?ng lo?i evidence kh?i correctness).
+- Ki?m tra: Coverage ch?nh x?c 31/31 ID; schema decision/provenance h?p l?; 67 claims, t?i ?a 102 k? t?; m?i `cited_pages` n?m trong `allowed_pages`; protocol SHA-256 `4aa5f3d910ecdf312b15d082f506f4e92a435f46df6a43fbe8f734db4ed9030a`; packet SHA-256 `296e11cc756169bd1a50233b0d669c9280aa8026592deaccd3809f7969c7e6a9`; raw map SHA-256 `701c0da347220b1545e884b3adbfbb5f7fff724874a3438e6793dcf5a229e887`. Ph?n b? ?i?m: 0 = 22, 0.5 = 5, 1 = 4.
+- Ghi ch? thao t?c: L?n d? timezone b?ng Python `ZoneInfo` kh?ng ch?y v? m?i tr??ng thi?u `tzdata`; d?ng clock Windows `SE Asia Standard Time` (UTC+07) ?? ghi th?i gian Asia/Saigon.
+- C?n l?i: Kh?ng c?n vi?c trong l??t n?y.
+
+## 2026-11-30 12:40 +07:00 ? Blind review Incremental17
+
+- Y?u c?u: ch?m m? 27 Code v? 22 Unanswerable b?ng hai packet c?ng `judge_protocol_v2.json`; kh?ng m? nh?n d?ng model/manifests/raw predictions, kh?ng t?o receipts.
+- ?? l?m: t?o hai raw decision map UTF-8, keyed b?ng `review_id`; b? sung tr??ng `review_id` b? thi?u ? c?c item Unanswerable ?? ??ng schema; gi? nguy?n packet v? queue.
+- File: `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_incremental17_code_decisions_seed45_raw_v1.json` (SHA-256 `f4a013465941b847e735b68f9f778b565f542322b013b2b55437cffc567cda4c`); `.../phase7_partial_incremental17_unanswerable_decisions_seed45_raw_v1.json` (SHA-256 `81e5745238a75fe96e746d3fd859efe111d0d507e357ed9330e0f7e19a203c7b`).
+- Ki?m tra: coverage/schema ch?nh x?c 27/27 v? 22/22; claim ?240 k? t?; cited pages ??u thu?c `allowed_pages`; Code ?i?m 0/0.5/1 = 12/10/5, Unanswerable = 11/2/9. Packet SHA-256 l?n l??t `6d937819cb09c82f3b0168722800958b0a7a996b4498853bfd0f2e017268e929` v? `a2c59c8c757a8770fb030110617f9fa5255fa21baa59fbd41e6ac2970c00fd2c`; protocol SHA-256 `4aa5f3d910ecdf312b15d082f506f4e92a435f46df6a43fbe8f734db4ed9030a`.
+- C?n l?i: ch?a emit receipts theo y?u c?u.
+
+## 2026-11-30T12:55:04+07:00 - Phase 7 checkpoint 451 and paired dev review
+
+**Request:** Continue the local LLM benchmark plan, complete the pending blind review, score the latest run, and update the project docs.
+
+**Work:** Read the README, Phase 7 plan, run manifest, frozen judge protocol, blind packets, prior checkpoint, prediction history, review maps, and receipt sidecars. Reviewed all 5 Math packets and deterministic 20% cross-audit packets (11 Code, 6 Table, 5 Unanswerable); checked citation-label conflicts across all 85 incremental17 decisions. Preserved every raw decision map. Created primary-adjudicated maps and `phase7_incremental17_primary_adjudication_ledger_v1.json`; corrected four citation verdicts to null where answers lacked a concrete page citation or used unresolved `[Trang N]`. Flagged table-0096: its actual packet includes Table 1 in evidence chunk p0005-c001 despite `allowed_pages=[15]`; this constrains citations, not correctness evidence. Emitted 85 receipts across Code 27, Math 5, Table 31, and Unanswerable 22. Generated the versioned 451-output report and machine-readable metrics; paired dev comparisons use the frozen 10,000-resample bootstrap method with seed 20261115. Updated README, progress page, and Phase 7 plan.
+
+**Files:** `README.md`; `docs/LOCAL_LLM_BENCHMARK_PROGRESS.md`; `plan/PLAN_BENCHMARK_LOCAL_LLM_DEEPRESEARCH.md`; `data/benchmark/local_llm_runs/phase7_dev_seed45_track_b_20261115_inference/judging/phase7_partial_reviews_seed45_*_incremental17_v1.jsonl`; primary decision maps and adjudication ledger under the same `judging/` directory; `phase7_checkpoint_partial_report_451_v1.md`; `phase7_checkpoint_partial_metrics_451_v1.json`.
+
+**Results:** All 480 model-case attempts have records: 451 completed outputs with exact, unique receipts and 29 Gemma `resource_ineligible` cases; the other three models completed 120/120. Dev means: qwen3.5:4b 0.488, qwen2.5:1.5b 0.354, qwen3.5:2b baseline 0.329, gemma3:4b all-eligible 0.300. qwen3.5:4b paired gain is +0.158 over 120 cases (95% CI +0.079 to +0.238), positive in all four categories; recommendation is to advance it to a fresh held-out evaluation, not to claim a final gate pass. Receipt aggregate SHA-256 `ad22a19d278b93236ecc04a0f9290c0250f90d81c1dc6acabf84a5354fb8665`; ledger SHA-256 `320d3dc5a3a4472f28650cff57e02da18a595b6d31f2cbf73af56e96dda1b8f8`; report SHA-256 `084285731e20645b528afb526308f4eb43967076d1520804c710209ae885359f`; metrics SHA-256 `812c13ab5aa2260dcd122e886dc9460faa911f174fed62cdea270618d2f6f698`.
+
+**Checks and limits:** Receipt IDs exactly match latest completed predictions and review template (451/451); protocol SHA matches `4aa5f3d910ecdf312b15d082f506f4e92a435f46df6a43fbe8f734db4ed9030a`; Git HEAD matches the run lock; the original 288 report and metrics hashes are unchanged. `ollama ps` returned no loaded model. `git diff --check` passes for README/progress/plan; running it across the full diff still reports trailing whitespace in older AGENT_LOG additions, which were left untouched to preserve append-only history. No tests were run; no commit or push was made. Reviews are AI-only, not human/expert gold; the three-candidate bootstrap CI is not multiplicity-adjusted.
+
+**Failures and resolution:** Two early packet-validation attempts failed before writing; the initial receipt count check used a narrow glob and was corrected. A Bash heredoc was first sent to PowerShell and failed; a Unicode console print failed under cp1252; one judge-protocol path was initially wrong; Python ZoneInfo failed because the environment lacks `tzdata`; system Python lacked NumPy; and one paired summary call passed `dict_values` to `numpy.mean`. These were resolved by using PowerShell here-strings, the correct protocol path, explicit UTF-8/fixed UTC+07, the project `.venv`, and list conversion. Two documentation patch attempts targeted the wrong patch root or unmatched full-line context; no files were changed by those failures, then README/progress/plan were updated successfully. A broad `rg` search produced excessive truncated output but made no changes. Earlier incremental17 prep also had a wrong assertion, a string-vs-Path helper call, and a too-narrow sidecar glob; corrected coverage validation passed. A previous table-review agent had exhausted workspace credits after its maps were written; root audit completed from the preserved maps.
+
+**Remaining:** Freeze qwen3.5:4b configuration and create a new held-out split before final evaluation. Keep the Phase 6 268-question set closed. Do not retry the 29 Gemma resource-ineligible cases.
+
+
+## 2026-11-30T13:12:06+07:00 | Phase 8 heldout setup
+
+**Request:** Continue the local LLM benchmark plan after the Phase 7 checkpoint.
+
+**Work:** Read the README, benchmark progress, Phase 7 plan, candidate config, runner/scorer and prior artifacts. Reserved the existing 112-row train split for one-use Phase 8 evaluation without changing the source dataset. Audited question IDs across 10,437 local prediction records (zero hits) and confirmed paper-group disjointness from dev and the Phase 6 frozen test. Added versioned Phase 8 candidate/protocol configs, a local-only holdout ID manifest, freeze/packet/blind-review helpers, dynamic frozen packet-count validation, and optional label-file support for scoring. Updated README, benchmark progress and plan.
+
+**Files:** `README.md`; `docs/LOCAL_LLM_BENCHMARK_PROGRESS.md`; `plan/PLAN_BENCHMARK_LOCAL_LLM_DEEPRESEARCH.md`; `src/benchmark/local_cli.py`; `src/benchmark/runner_local.py`; `src/benchmark/scoring_local.py`; `configs/benchmark/phase8_heldout_candidate_v1.json`; `configs/benchmark/phase8_heldout_protocol_v1.json`; `scripts/prepare_phase8_holdout_manifest.py`; `scripts/freeze_phase8_candidate.py`; `scripts/build_phase8_heldout_packets.py`; `scripts/prepare_phase8_heldout_reviews.py`; local manifest `data/benchmark/phase8_heldout_question_manifest_v1.json`.
+
+**Checks:** Python compile check passed for modified modules and new scripts. Candidate/protocol/source/holdout/code hashes matched; both Ollama tags were installed at the registered digest/quantization. SHA checks passed for all 10 PDFs used by the reserved split. Latest resource snapshot: 7.47 GiB available RAM, 5,932 MiB free VRAM, `ollama ps` empty, but only 28.6 GiB free disk against the frozen 30 GiB minimum. No packet build or model inference was started. Dataset files were not edited.
+
+**Limits/remaining:** The holdout has Math 20, Code 57, Table 11, Unanswerable 24; it is small, imbalanced, and AI-reviewed rather than human/expert gold. Candidate is `qwen3.5:4b` Q4_K_M against `qwen3.5:2b` Q8_0, seed 45, RAM startup gate 6 GiB and runtime floor 2.5 GiB. Commit/push code and configs without `data/benchmark`, capture the freeze, then build/run only after free disk reaches 30 GiB. No benchmark tests or inference were run.
+
+**Failures/corrections:** Initial paper/question audit used the wrong field names (`paper_id`/`id`) and was rerun using `paper_ids`/`question_id`; global Python lacked `psutil`, so the resource snapshot used PowerShell instead. First patch calls used a wrong root/context and failed without modifying files. The first candidate-config generator failed on relative/absolute `Path.relative_to` after writing the intended protocol; the candidate config was then generated with resolved paths. A broad prediction grep emitted long model-answer lines and truncated output; subsequent verification parsed records and printed counts only. `git diff --check` passed on touched tracked code/docs (Git reported line-ending warnings); pre-existing trailing spaces in untouched plan lines and older AGENT_LOG entries were preserved.

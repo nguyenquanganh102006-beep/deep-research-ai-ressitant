@@ -118,7 +118,8 @@ def summarize(rows: list[dict], reviews: list[dict] = ()):
     return metrics
 
 
-def score_run(run_dir: Path, review_path: Path | None = None):
+def score_run(run_dir: Path, review_path: Path | None = None,
+              labels_path: Path | None = None):
     # Latest attempt per digest/question; preserve earlier attempts in predictions.jsonl.
     latest = {}
     history = read_rows(run_dir / 'predictions.jsonl')
@@ -137,7 +138,7 @@ def score_run(run_dir: Path, review_path: Path | None = None):
         m['transport_retries'] = sum(r.get('transport_retries', 0) for r in attempts)
         m['total_case_wall_seconds'] = sum(r.get('case_wall_seconds', 0) for r in attempts)
     write_json(run_dir / 'metrics.json', metrics)
-    cases, _ = load_dev()
+    cases = read_rows(labels_path) if labels_path else load_dev()[0]
     labels = {q['question_id']: q for q in cases}
     template = []
     for row in rows:

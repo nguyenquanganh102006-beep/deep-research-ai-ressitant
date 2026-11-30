@@ -165,7 +165,7 @@ def runner_main():
         if args.track != 'retrieved_text_frozen':
             p.error('Frozen final evaluation requires --track retrieved_text_frozen')
         if args.model_set or args.sample_manifest or args.limit is not None:
-            p.error('Frozen test runs require explicit models and all 268 packets')
+            p.error('Frozen test runs require explicit models and every packet bound by the freeze')
     elif args.freeze_manifest is not None:
         p.error('--freeze-manifest is only valid with --split test')
     if not args.packets:
@@ -217,9 +217,12 @@ def score_main():
     p = argparse.ArgumentParser()
     p.add_argument('--run-dir', type=Path, required=True)
     p.add_argument('--reviews', type=Path)
+    p.add_argument('--labels-file', type=Path,
+                   help='Optional frozen question file used to create evaluator-only review templates')
     args = p.parse_args()
     from src.benchmark.scoring_local import score_run
-    print({'metric_groups': len(score_run(args.run_dir, args.reviews)), 'output': str(args.run_dir)})
+    print({'metric_groups': len(score_run(args.run_dir, args.reviews, args.labels_file)),
+           'output': str(args.run_dir)})
     return 0
 
 

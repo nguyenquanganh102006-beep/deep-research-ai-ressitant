@@ -101,10 +101,11 @@ def _validate_test_freeze(freeze_path: Path, packets_path: Path, protocol_path: 
     judge_protocol_path = PROJECT_ROOT / freeze.get('judge_protocol_path', '')
     if file_hash(judge_protocol_path) != freeze.get('judge_protocol_sha256'):
         raise ValueError('Judge protocol differs from the pretest freeze')
+    expected_count = freeze.get('expected_test_question_count')
     if (freeze.get('track') != 'retrieved_text_frozen'
-            or freeze.get('expected_test_question_count') != 268
-            or not freeze.get('test_frozen_sha256')):
-        raise ValueError('Pretest freeze must specify Track B and exactly 268 test questions')
+            or isinstance(expected_count, bool) or not isinstance(expected_count, int)
+            or expected_count < 1 or not freeze.get('test_frozen_sha256')):
+        raise ValueError('Pretest freeze must specify Track B, a positive question count, and a dataset hash')
     protocol = read_json(protocol_path)
     if protocol.get('split') != 'test':
         raise ValueError('A frozen test run requires protocol split=test')
@@ -116,12 +117,15 @@ def _validate_test_freeze(freeze_path: Path, packets_path: Path, protocol_path: 
             or packet_manifest.get('test_frozen_sha256') != freeze.get('test_frozen_sha256')
             or packet_manifest.get('protocol_sha256') != freeze.get('protocol_sha256')
             or packet_manifest.get('label_fields_excluded') is not True
-            or packet_manifest.get('packets') != 268
+            or packet_manifest.get('packets') != expected_count
             or packet_manifest.get('sha256') != file_hash(packets_path)):
         raise ValueError('Final test packet manifest is not fully bound to the freeze')
     qids = packet_manifest.get('question_ids')
-    if not isinstance(qids, list) or len(qids) != 268 or len(set(qids)) != 268:
-        raise ValueError('Final test packet manifest must list 268 unique question IDs')
+    if not isinstance(qids, list) or len(qids) != expected_count or len(set(qids)) != expected_count:
+        raise ValueError('Final test packet manifest must list the frozen unique question IDs')
+    frozen_qids = freeze.get('question_ids')
+    if frozen_qids is not None and (not isinstance(frozen_qids, list) or qids != frozen_qids):
+        raise ValueError('Final test packet IDs differ from the pretest freeze')
     models = freeze.get('models')
     if (not isinstance(models, list) or len(models) != 2
             or {model.get('role') for model in models} != {'candidate', 'baseline'}):
