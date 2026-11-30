@@ -20,6 +20,60 @@ def capture_resource_metrics():
     return {**_capture_resource_metrics(), 'ram_available_bytes': psutil.virtual_memory().available}
 
 
+def wait_for_startup_ram(protocol: dict) -> dict:
+    """Require the configured available-RAM gate to remain stable before each model load."""
+    minimum_ram_gb = float(protocol['minimum_ram_gb'])
+    minimum_ram_bytes = minimum_ram_gb * 1024**3
+    stability_seconds = max(0.0, float(protocol.get('minimum_ram_stability_seconds', 0)))
+    poll_seconds = max(0.1, float(protocol.get('ram_gate_poll_seconds', 10)))
+    timeout_seconds = max(
+        stability_seconds,
+        float(protocol.get('ram_gate_timeout_seconds', max(600, stability_seconds))),
+    )
+    started = time.monotonic()
+    deadline = started + timeout_seconds
+    stable_since = None
+    samples = []
+
+    while True:
+        now = time.monotonic()
+        resources = capture_resource_metrics()
+        available_bytes = resources.get('ram_available_bytes', 0)
+        samples.append({
+            'elapsed_seconds': round(now - started, 2),
+            'ram_available_bytes': available_bytes,
+        })
+        if available_bytes >= minimum_ram_bytes:
+            if stable_since is None:
+                stable_since = now
+            stable_for = now - stable_since
+            if stable_for >= stability_seconds:
+                return {
+                    'minimum_ram_gb': minimum_ram_gb,
+                    'required_stability_seconds': stability_seconds,
+                    'observed_stability_seconds': round(stable_for, 2),
+                    'elapsed_seconds': round(now - started, 2),
+                    'samples': samples,
+                    'resources_after_gate': resources,
+                }
+        else:
+            stable_since = None
+
+        if now >= deadline:
+            raise ModelError(
+                'resource_ineligible',
+                'Available RAM did not remain above the startup gate long enough',
+                {'ram_gate': {
+                    'minimum_ram_gb': minimum_ram_gb,
+                    'required_stability_seconds': stability_seconds,
+                    'timeout_seconds': timeout_seconds,
+                    'samples': samples,
+                    'last_resources': resources,
+                }},
+            )
+        time.sleep(min(poll_seconds, max(0.0, deadline - now)))
+
+
 def messages_for(packet: dict, prompt: str, protocol: dict) -> tuple[list, list[int]]:
     if (protocol['max_input_utf8_bytes'] + protocol['num_predict']
             + protocol['template_token_reserve'] > protocol['num_ctx']):
@@ -261,9 +315,10 @@ def _run(packets_path: Path, tags: list[str], run_dir: Path, *, resume=False,
                         and not (p['track'] == 'retrieved_vision' and not model['vision'])]
             if eligible:
                 try:
-                    resources = capture_resource_metrics()
-                    if resources.get('ram_available_bytes', float('inf')) < protocol['minimum_ram_gb'] * 1024**3:
-                        raise ModelError('resource_ineligible', 'Insufficient available RAM before model load')
+                    ram_gate = wait_for_startup_ram(protocol)
+                    append_jsonl(run_dir / 'usage.jsonl', {
+                        'model_tag': tag, 'phase': 'startup_ram_gate', **ram_gate,
+                    })
                     warm = adapter.chat(model, [{'role': 'user', 'content': 'Reply OK.'}], protocol)
                     append_jsonl(run_dir / 'usage.jsonl', {'model_tag': tag, 'phase': 'warmup', **warm})
                 except ModelError as exc:

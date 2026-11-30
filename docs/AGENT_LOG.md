@@ -1643,3 +1643,15 @@ A summary command first failed to serialize a hashtable with a numeric key; rera
 **Artifacts:** `scripts/build_phase8_heldout_packets.py`; `configs/benchmark/phase8_heldout_candidate_v2.json`. The failed run did not create the packet JSONL or manifest; the original candidate/freeze v1 files are preserved.
 
 **Remaining:** Commit/push the code/config fix without staging `data/benchmark/`, capture a new freeze v2 against the new HEAD, then retry packet creation and validate all 112 IDs/evidence checksums. Recheck RAM/disk before inference.
+
+## 2026-11-30T20:01:23+07:00 | Phase 8 runtime RAM gate revision
+
+**Request:** User authorized lowering the per-request runtime RAM floor to 1 GiB and asked to continue the held-out benchmark.
+
+**Work:** Preserved the frozen 2.5 GiB protocol/run. Created a separate 1 GiB protocol/candidate/freeze and 112-packet set; packet hashes and dry-run validation passed. The 1 GiB candidate-first run recorded 22/112 Qwen 4B completions and 90 resource-ineligible rows; Qwen 2B was 112/112 resource-ineligible at its startup gate. A separate baseline-first run recorded 63/112 Qwen 2B completions and 49 resource-ineligible rows; Qwen 4B was 112/112 resource-ineligible at startup. Both run folders contain 224 model-question status rows and remain separate. RAM recovered to 7.09 GiB and Ollama has no loaded model after runs.
+
+**Code change:** src/benchmark/runner_local.py now waits for the protocol's 6 GiB RAM minimum to remain stable for 60 seconds before each model load, with a 600-second timeout and 10-second polling. This prevents a model transition from being marked ineligible just because RAM has not recovered immediately after unload. The per-request runtime floor remains 1 GiB. Syntax compilation and git diff --check passed.
+
+**Files:** configs/benchmark/phase8_heldout_protocol_v2_runtime_1gb.json, configs/benchmark/phase8_heldout_candidate_v3_runtime_1gb.json, configs/benchmark/phase8_heldout_protocol_v3_runtime_1gb_model_gate.json, configs/benchmark/phase8_heldout_candidate_v4_runtime_1gb_model_gate.json, src/benchmark/runner_local.py, and local benchmark outputs under data/benchmark/.
+
+**Remaining:** Commit/push code and protocol/config files only (never data/benchmark/), create freeze v4 and packet set, rerun with the per-model RAM stability gate, then review/score completed outputs. No accuracy score has been produced yet.
