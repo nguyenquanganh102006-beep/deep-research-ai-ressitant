@@ -13,9 +13,9 @@ def capture_resource_metrics() -> dict[str, Any]:
 
         process = psutil.Process()
         metrics["process_rss_mb"] = round(process.memory_info().rss / (1024 * 1024), 1)
-        metrics["system_ram_used_mb"] = round(
-            psutil.virtual_memory().used / (1024 * 1024), 1
-        )
+        memory = psutil.virtual_memory()
+        metrics["system_ram_used_mb"] = round(memory.used / (1024 * 1024), 1)
+        metrics["system_ram_available_mb"] = round(memory.available / (1024 * 1024), 1)
     except Exception as exc:
         metrics["ram_error"] = str(exc)
 

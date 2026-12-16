@@ -19,6 +19,8 @@ from config import (
     CHUNK_TARGET_WORDS, CHUNK_MAX_WORDS, CHUNK_OVERLAP_WORDS,
     MAX_UPLOAD_BYTES,
     PARSER_VERSION,
+    SCAN_OCR_LANGUAGE,
+    SCAN_OCR_TESSDATA,
 )
 from src.chunker import create_chunks
 from src.embeddings import embed_passages, embedding_fingerprint
@@ -44,6 +46,7 @@ def ingest_pdf_bytes(data: bytes, filename: str, *, max_pages: int | None = None
     document_id = hashlib.sha256(data).hexdigest()
     directory = paper_dir(document_id)
     metadata_path = directory / "metadata.json"
+    ingestion_fingerprint = _ingestion_fingerprint()
     if metadata_path.exists():
         try:
             existing = read_json(metadata_path)
@@ -57,7 +60,8 @@ def ingest_pdf_bytes(data: bytes, filename: str, *, max_pages: int | None = None
             if (
                 existing.get("parse_status") in {"ok", "warning"}
                 and existing.get("parser_version") == PARSER_VERSION
-                and existing.get("ingestion_fingerprint") == _ingestion_fingerprint()
+                and existing.get("ingestion_fingerprint") == ingestion_fingerprint
+                and not existing.get("ocr_failed_pages")
                 and existing.get("embedding_model") == EMBEDDING_MODEL
                 and existing.get("embedding_fingerprint") == embedding_fingerprint()
                 and all(path.exists() for path in required)
@@ -78,7 +82,7 @@ def ingest_pdf_bytes(data: bytes, filename: str, *, max_pages: int | None = None
         "page_count": info["page_count"],
         "created_at": utc_now_iso(),
         "parser_version": PARSER_VERSION,
-        "ingestion_fingerprint": _ingestion_fingerprint(),
+        "ingestion_fingerprint": ingestion_fingerprint,
         "pymupdf4llm_version": _package_version("pymupdf4llm"),
         "embedding_model": EMBEDDING_MODEL,
         "chunk_count": 0,
@@ -89,13 +93,22 @@ def ingest_pdf_bytes(data: bytes, filename: str, *, max_pages: int | None = None
     ingestion_started = time.perf_counter()
     try:
         parse_started = time.perf_counter()
-        pages, parsed_markdown = parse_pdf(source_path, info["page_count"])
+        pages, parsed_markdown = parse_pdf(
+            source_path, info["page_count"], ocr_tessdata=SCAN_OCR_TESSDATA, ocr_language=SCAN_OCR_LANGUAGE
+        )
         metadata["parse_seconds"] = round(time.perf_counter() - parse_started, 3)
+        if SCAN_OCR_TESSDATA:
+            metadata["ocr_pages"] = [page["page_number"] for page in pages if page.get("text_source") == "ocr"]
+            metadata["ocr_failed_pages"] = [page["page_number"] for page in pages if page.get("ocr_failed")]
         chunk_started = time.perf_counter()
         chunks = create_chunks(pages)
         metadata["chunking_seconds"] = round(time.perf_counter() - chunk_started, 3)
         if not chunks:
-            raise RuntimeError("Không trích xuất được nội dung văn bản từ PDF.")
+            if metadata.get("ocr_failed_pages"):
+                raise RuntimeError("OCR chưa đọc được PDF scan. Kiểm tra thư mục tessdata và gói ngôn ngữ rồi tải lại.")
+            raise RuntimeError(
+                "Không trích xuất được văn bản. Nếu đây là PDF scan, cấu hình DEEPRESEARCH_SCAN_OCR_TESSDATA rồi tải lại."
+            )
 
         write_json(directory / "pages.json", pages)
         write_text(directory / "parsed.md", parsed_markdown)
@@ -146,6 +159,10 @@ def _ingestion_fingerprint() -> str:
                "pymupdf": _package_version("pymupdf"),
                "chunk_target": CHUNK_TARGET_WORDS, "chunk_max": CHUNK_MAX_WORDS,
                "chunk_overlap": CHUNK_OVERLAP_WORDS}
+    if SCAN_OCR_TESSDATA:
+        from src.scan_ocr import ocr_fingerprint
+
+        payload["scan_ocr"] = ocr_fingerprint(SCAN_OCR_TESSDATA, SCAN_OCR_LANGUAGE)
     return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
 
 

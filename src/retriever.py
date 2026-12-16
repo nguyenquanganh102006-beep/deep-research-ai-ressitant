@@ -10,8 +10,9 @@ from typing import Any
 import numpy as np
 from rank_bm25 import BM25Okapi
 
-from config import RETRIEVAL_MAX_CONTEXTS, RETRIEVAL_TOP_K, EMBEDDING_MODEL
+from config import EMBEDDING_MODEL, MAX_EVIDENCE_CHARS, PROSE_EVIDENCE, RETRIEVAL_MAX_CONTEXTS, RETRIEVAL_TOP_K
 from src.embeddings import embed_query, embedding_fingerprint
+from src.prose_evidence import focus_prose, is_prose, prose_terms
 from src.storage import paper_dir, read_json
 
 _TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*|\d+(?:\.\d+)?|[^\W_]", re.UNICODE)
@@ -30,6 +31,7 @@ def retrieve(
     top_k: int = RETRIEVAL_TOP_K,
     max_contexts: int = RETRIEVAL_MAX_CONTEXTS,
     include_neighbors: bool = True,
+    prefer_numbered_elements: bool = False,
 ) -> list[dict[str, Any]]:
     directory = paper_dir(document_id)
     chunks = read_json(directory / "chunks.json")
@@ -80,9 +82,25 @@ def retrieve(
         if matches:
             fused[index] = fused.get(index, 0.0) + min(0.02, 0.005 * matches)
 
+    if prefer_numbered_elements:
+        requested = _numbered_elements(question)
+        if requested:
+            for index, chunk in enumerate(chunks):
+                if requested & _numbered_elements(chunk.get("content", ""), caption=True):
+                    fused[index] = fused.get(index, 0.0) + 0.02
+
     ranked = sorted(fused, key=lambda index: fused[index], reverse=True)
     selected = ranked[:top_k]
     selected_set = set(selected)
+    rescued = None
+    if PROSE_EVIDENCE and selected and len(selected) < max_contexts and all(is_prose(chunks[i]) for i in selected):
+        terms = prose_terms(question)
+        limit = max(300, MAX_EVIDENCE_CHARS // max_contexts)
+        if len(terms) >= 3:
+            rescued = next((int(i) for i in dense_order[:2] if i not in selected_set and is_prose(chunks[i])
+                            and focus_prose(chunks[i]["content"], terms, limit, require_cut=False)), None)
+        if rescued is not None:
+            selected_set.add(rescued)
     neighbor_sources: dict[int, int] = {}
     if include_neighbors:
         for index in selected[: min(2, len(selected))]:
@@ -99,7 +117,7 @@ def retrieve(
     # original document order for the evidence that is sent to the model.
     primary = selected
     extras = sorted(neighbor_sources, key=lambda i: neighbor_sources[i])
-    chosen = primary + [i for i in extras if i not in primary]
+    chosen = primary + ([rescued] if rescued is not None else []) + extras
     results: list[dict[str, Any]] = []
     for index in chosen[:max_contexts]:
         item = dict(chunks[index])
@@ -107,6 +125,8 @@ def retrieve(
         item["bm25_score"] = float(bm25_scores[index])
         item["rrf_score"] = float(fused.get(index, 0.0))
         item["neighbor_of"] = chunks[neighbor_sources[index]]["chunk_id"] if index in neighbor_sources else None
+        if index == rescued:
+            item["dense_recall"] = True
         results.append(item)
     return results
 
@@ -135,3 +155,21 @@ def _query_literals(question: str) -> set[str]:
         if len(value) >= 3 and ("_" in value or any(char.isdigit() for char in value)):
             literals.add(value)
     return literals
+
+
+_ELEMENT = r"(table|b\u1ea3ng|algorithm|thu\u1eadt\s+to\u00e1n|equation|ph\u01b0\u01a1ng\s+tr\u00ecnh)"
+_ELEMENT_NUMBER = r"\s+\(?([a-z]?\d+(?:\.\d+)*)\)?(?![\w]|\.\d)"
+_ELEMENT_NAMES = {
+    "b\u1ea3ng": "table",
+    "thu\u1eadt to\u00e1n": "algorithm",
+    "ph\u01b0\u01a1ng tr\u00ecnh": "equation",
+}
+
+
+def _numbered_elements(text: str, *, caption: bool = False) -> set[tuple[str, str]]:
+    start = r"^\s{0,3}(?:[#>*_ ]{0,8})" if caption else r"\b"
+    return {
+        (_ELEMENT_NAMES.get(kind, kind), number)
+        for match in re.finditer(start + _ELEMENT + _ELEMENT_NUMBER, text.casefold(), re.MULTILINE)
+        for kind, number in [(" ".join(match[1].split()), match[2])]
+    }

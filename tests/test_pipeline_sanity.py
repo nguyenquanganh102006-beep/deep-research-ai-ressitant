@@ -9,6 +9,161 @@ from src.storage import write_json
 from src.llm import check_ollama
 
 class PipelineSanityTests(unittest.TestCase):
+    def test_answer_reports_distinct_resource_and_service_errors(self):
+        from httpx import ReadTimeout
+        from ollama import ResponseError
+        from src.llm import LocalInferenceError, answer_question
+
+        evidence = [{"page_start": 1, "page_end": 1, "content": "Source"}]
+        cases = [
+            (ReadTimeout("timeout"), "timeout"),
+            (ConnectionError("unavailable"), "connection"),
+            (ResponseError("model not found", 404), "model_missing"),
+            (ResponseError("unable to allocate memory", 500), "memory"),
+            (ResponseError("request exceeds the available context size", 400), "context"),
+        ]
+        for error, kind in cases:
+            with self.subTest(kind=kind), patch("src.llm.ollama_client") as client:
+                client.return_value.chat.side_effect = error
+                with self.assertRaises(LocalInferenceError) as caught:
+                    answer_question("question", evidence)
+                self.assertEqual(caught.exception.kind, kind)
+
+    def test_citation_from_blank_chunk_cannot_open_a_source(self):
+        from hashlib import sha256
+        from src.library import valid_citation_numbers
+        from src.llm import answer_question
+
+        response = SimpleNamespace(
+            message=SimpleNamespace(content="Claim [Trang 2] [Trang 3] [Trang 4]"),
+            total_duration=0, prompt_eval_count=50, eval_count=12,
+        )
+        chunks = [
+            {"page_start": 2, "page_end": 2, "content": "A real source chunk."},
+            {"page_start": 3, "page_end": 3, "content": "     "},
+        ]
+        with patch("src.llm.ollama_client", return_value=SimpleNamespace(chat=lambda **kw: response)):
+            result = answer_question("question", chunks)
+        self.assertEqual(result["citations"], [2, 3, 4])
+        self.assertEqual(result["invalid_citations"], [3, 4])
+        self.assertEqual(valid_citation_numbers(result), [2])
+        self.assertEqual(result["evidence_chunks"], [{
+            "chunk_id": None, "page_start": 2, "page_end": 2, "sent_chars": 20,
+            "truncated": False,
+            "sent_text_sha256": sha256(b"A real source chunk.").hexdigest(),
+        }])
+        self.assertEqual(valid_citation_numbers({"content": "History from an older release."}), [])
+
+    def test_context_retry_preserves_text_and_citations(self):
+        from io import BytesIO
+        from ollama import ResponseError
+        from PIL import Image
+        from src.llm import answer_question
+
+        image = BytesIO()
+        Image.new("RGB", (100, 200)).save(image, "PNG")
+        response = SimpleNamespace(
+            message=SimpleNamespace(content="Kết quả [Trang 3]"), total_duration=0,
+            prompt_eval_count=200, eval_count=10,
+        )
+        error = ResponseError("request (4104 tokens) exceeds the available context size (4096 tokens)", 400)
+        client = Mock()
+        client.chat.side_effect = [error, response]
+        evidence = [{"page_start": 3, "page_end": 3, "content": "Source"}]
+        with patch("src.llm.ollama_client", return_value=client):
+            result = answer_question("question", evidence, [(3, image.getvalue())])
+        first, second = [call.kwargs for call in client.chat.call_args_list]
+        first_message, second_message = first["messages"][-1], second["messages"][-1]
+        self.assertEqual(first["options"], second["options"])
+        self.assertEqual(first_message["content"], second_message["content"])
+        with Image.open(BytesIO(second_message["images"][0])) as resized:
+            self.assertEqual(resized.size, (90, 180))
+        self.assertTrue(result["image_context_retry"])
+        self.assertEqual(result["citations"], [3])
+        self.assertTrue(result["citation_page_in_context"])
+
+        client.reset_mock(side_effect=True)
+        client.chat.side_effect = [error, error, response]
+        with patch("src.llm.ollama_client", return_value=client):
+            result = answer_question("question", evidence, [(3, image.getvalue())])
+        self.assertEqual(client.chat.call_count, 3)
+        final = client.chat.call_args.kwargs
+        self.assertEqual(final["options"], first["options"])
+        self.assertEqual(final["messages"][-1]["content"], first_message["content"])
+        with Image.open(BytesIO(final["messages"][-1]["images"][0])) as resized:
+            self.assertEqual(resized.size, (78, 156))
+        self.assertEqual(result["citations"], [3])
+
+        client.reset_mock(side_effect=True)
+        client.chat.side_effect = error
+        with patch("src.llm.ollama_client", return_value=client):
+            with self.assertRaisesRegex(RuntimeError, "vượt context"):
+                answer_question("question", evidence)
+        client.chat.assert_called_once()
+
+    def test_vietnamese_reference_uses_the_paper_heading(self):
+        from src.parser import _question_anchor
+
+        self.assertEqual(_question_anchor("Theo Định lý 1?"), ("theorem", "1", "theorem"))
+        self.assertEqual(_question_anchor("Theo phương trình (2.3)?")[:2], ("equation", "2.3"))
+        self.assertIsNone(_question_anchor("Công thức này lấy từ đâu?"))
+
+    def test_theorem_images_prefer_printed_statement_over_references(self):
+        import pymupdf
+        from src.parser import _anchor_clip, _anchored_pdf_page
+
+        with pymupdf.open() as document:
+            page = document.new_page()
+            page.insert_text((70, 90), "Theorem 1.2. A separate result.", fontname="hebo")
+            page.insert_text((70, 115), "Theorem 1. See discussion for interpretation.")
+            page = document.new_page()
+            page.insert_text((70, 90), "As summarized by the bound above,")
+            page.insert_text((70, 160), "Theorem 1. There exists a feasible assignment.", fontname="hebo")
+            page.insert_text((135, 190), "x = x0")
+            page.insert_text((70, 215), "Proof. Choose the feasible assignment.")
+            self.assertEqual(_anchored_pdf_page(document, "Theo Định lý 1?"), 2)
+            self.assertEqual(_anchored_pdf_page(document, "What is Theorem 1.2?"), 1)
+            rectangle = _anchor_clip(document[1], "Theo Định lý 1?")
+            self.assertGreater(rectangle.y0, 100)
+            text = document[1].get_text(clip=rectangle)
+            self.assertIn("x = x0", text)
+            self.assertNotIn("Proof", text)
+            page = document.new_page()
+            page.insert_text((70, 95), "Theorem 1. A duplicate label.", fontname="hebo")
+            self.assertIsNone(_anchored_pdf_page(document, "Theo Định lý 1?"))
+
+    def test_named_procedure_crop_spans_blocks_and_excludes_next_procedure(self):
+        import pymupdf
+        from src.parser import find_procedure_evidence
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "pseudocode.pdf"
+            with pymupdf.open() as document:
+                page = document.new_page()
+                for x, y, text in (
+                    (60, 60, "sumEven (V=(x,y), Min m, Max n)"),
+                    (68, 75, "Initialize total to 0"),
+                    (68, 90, "for v in values do"),
+                    (76, 105, "if v is even then add v to total"),
+                    (68, 120, "return total"),
+                    (60, 140, "sumOdd (values)"),
+                    (320, 90, "Paragraph in the next column."),
+                ):
+                    page.insert_text((x, y), text)
+                document.save(path)
+            matches = [{"page_start": 1, "page_end": 1}]
+            item = find_procedure_evidence(path, "How does sumEven loop?", matches)
+            self.assertEqual(item["page_start"], 1)
+            self.assertIn("return total", item["content"])
+            self.assertNotIn("sumOdd", item["content"])
+            self.assertNotIn("Paragraph", item["content"])
+            self.assertNotIn("m | Min", item["content"])
+            labels = find_procedure_evidence(path, "What are the parameters of sumEven called?", matches)
+            self.assertIn("m | Min\nn | Max", labels["content"])
+            self.assertEqual(labels["bbox"], item["bbox"])
+            self.assertIsNone(find_procedure_evidence(path, "Compare sumEven and sumOdd", matches))
+            self.assertIsNone(find_procedure_evidence(path, "What is the result of sumOdd?", matches))
+
     def test_cache_rejects_corrupt_and_misaligned_vectors(self):
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp)
@@ -137,6 +292,7 @@ class PipelineSanityTests(unittest.TestCase):
                 doc = {"document_id": "a" * 64, "filename": "fixture.pdf", "page_count": 1, "chunk_count": 1, "parse_status": status}
                 with patch("src.storage.PAPERS_DIR", Path(tmp)), patch("config.PAPERS_DIR", Path(tmp)), patch("src.storage.list_documents", return_value=[doc]), patch("src.llm.check_ollama", return_value=(False, "mock unavailable")):
                     app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py")).run()
+                    app.button[0].click().run()
                     app.selectbox[0].set_value(doc["document_id"]).run()
                     self.assertFalse(app.exception)
                     if status == "ok": self.assertTrue(app.error)

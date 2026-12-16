@@ -18,17 +18,19 @@ def create_chunks(pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for page in pages:
         page_number = int(page["page_number"])
         warnings = list(page.get("parser_warning") or [])
-        blocks = _split_markdown_blocks(str(page.get("markdown") or ""))
+        ocr_regions = page.get("ocr_regions") or []
+        blocks = ([(region["text"], region["bbox"]) for region in ocr_regions] if ocr_regions else
+                  [(block, None) for block in _split_markdown_blocks(str(page.get("markdown") or ""))])
         section = ""
-        prepared: list[dict[str, str]] = []
-        for block in blocks:
+        prepared: list[dict[str, Any]] = []
+        for block, bbox in blocks:
             heading = _HEADING.match(block.strip().splitlines()[0]) if block.strip() else None
             if heading:
                 section = heading.group(1).strip()
             for part in _fit_blocks(block):
-                prepared.append({"content": part, "type": _classify(part)})
+                prepared.append({"content": part, "type": _classify(part), "ocr_bbox": bbox})
 
-        current: list[dict[str, str]] = []
+        current: list[dict[str, Any]] = []
         current_words = 0
         previous_overlap = ""
         page_chunk_index = 0
@@ -62,12 +64,15 @@ def create_chunks(pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "representations": build_representations(content, kind),
                     "equation_id": _equation_id(content),
                     "parse_warning": warnings,
+                    **({"text_source": "ocr"} if page.get("text_source") == "ocr" else {}),
+                    **({"ocr_regions": [{"text": part["content"], "bbox": part["ocr_bbox"]} for part in current]}
+                       if ocr_regions else {}),
                 }
             )
             # Overlap only ordinary prose. Code and equations remain intact in
             # their source chunk, with neighboring chunks available at retrieval.
             last = current[-1]
-            if last["type"] == "text":
+            if last["type"] == "text" and not ocr_regions:
                 words = last["content"].split()
                 previous_overlap = " ".join(words[-CHUNK_OVERLAP_WORDS:])
             else:

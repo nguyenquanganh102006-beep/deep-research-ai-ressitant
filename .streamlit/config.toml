@@ -1,7 +1,14 @@
 [server]
 address = "127.0.0.1"
-port = 8502
+port = 8501
 maxUploadSize = 50
 
 [browser]
 gatherUsageStats = false
+
+[theme]
+base = "light"
+primaryColor = "#08776e"
+backgroundColor = "#f5f8fa"
+secondaryBackgroundColor = "#ffffff"
+textColor = "#142d41"

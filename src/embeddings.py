@@ -22,7 +22,11 @@ def _model() -> Any:
     from sentence_transformers import SentenceTransformer
 
     torch.set_num_threads(max(1, min(8, os.cpu_count() or 1)))
-    return SentenceTransformer(EMBEDDING_MODEL, device="cpu")
+    try:
+        return SentenceTransformer(EMBEDDING_MODEL, device="cpu", local_files_only=True)
+    except OSError:
+        # A fresh installation still needs to download the model once.
+        return SentenceTransformer(EMBEDDING_MODEL, device="cpu")
 
 
 def embed_passages(texts: list[str]) -> np.ndarray:

@@ -1,5 +1,6 @@
 """Build immutable CPU sparse/dense corpus indexes with visual source routing."""
 import argparse
+from functools import lru_cache
 from collections import Counter
 import hashlib
 import importlib.metadata
@@ -14,7 +15,8 @@ import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
-from config import EMBEDDING_MODEL
+from config import EMBEDDING_MODEL, PROSE_EVIDENCE
+from src.chat_questions import clean_request
 from src.corpus.collect import PROJECT, ROOT, PILOT, QUOTAS, atomic, now, sha
 
 
@@ -50,6 +52,11 @@ def quotas_for(target):
     return values
 
 
+@lru_cache(maxsize=32)
+def _cached_model_sha(path, inode, size, modified_ns):
+    return sha(path)
+
+
 def model_info():
     # Corpus builds use the already cached model, avoiding remote metadata probes.
     os.environ.setdefault('HF_HUB_OFFLINE', '1')
@@ -69,7 +76,9 @@ def model_info():
     for name in ('model.safetensors', 'pytorch_model.bin', 'config.json', 'tokenizer.json', 'tokenizer_config.json', 'sentencepiece.bpe.model', 'modules.json', 'sentence_bert_config.json', '1_Pooling/config.json', 'config_sentence_transformers.json'):
         path = try_to_load_from_cache(EMBEDDING_MODEL, name, revision=revision)
         if isinstance(path, str) and Path(path).is_file():
-            files[name] = sha(Path(path))
+            file = Path(path).resolve()
+            stat = file.stat()
+            files[name] = _cached_model_sha(file, stat.st_ino, stat.st_size, stat.st_mtime_ns)
     assert 'model.safetensors' in files or 'pytorch_model.bin' in files, 'No cached embedding weight file to fingerprint'
     info = {'model': EMBEDDING_MODEL, 'revision': revision, 'revision_source': 'local_HF_snapshot_config_path', 'weight_and_config_sha256': files, 'max_seq_length': model.max_seq_length, 'sentence_transformers_version': importlib.metadata.version('sentence-transformers'), 'device': 'cpu', 'dtype': 'float32', 'normalized': True, 'passage_prefix': 'passage: ', 'query_prefix': 'query: '}
     info['fingerprint'] = hashlib.sha256(json.dumps(info, sort_keys=True).encode()).hexdigest()
@@ -212,13 +221,35 @@ def _build(target, name=None):
     print('INDEX COMPLETE', destination, flush=True)
 
 
-def search(index, query, method='hybrid', k=5):
+def search(index, query, method='hybrid', k=5, *, paper_id=None, topic=None):
     manifest = json.loads((index / 'manifest.json').read_text(encoding='utf-8'))
     db = sqlite3.connect(f'file:{(index / "search.sqlite").as_posix()}?mode=ro', uri=True)
     terms = re.findall(r'\w+', query, flags=re.UNICODE)
-    assert terms, 'Empty query'
+    if not terms:
+        db.close()
+        return []
     expression = ' OR '.join('"' + term + '"' for term in terms[:30])
-    sparse = [row - 1 for row, in db.execute('SELECT rowid FROM search WHERE search MATCH ? ORDER BY bm25(search,2.0,1.0) LIMIT 100', (expression,))]
+    if topic is not None and paper_id is not None:
+        db.close()
+        raise ValueError("Choose a paper or a topic")
+    if topic is not None:
+        from src.topic_scope import TOPIC_PAPERS
+        condition = f"paper_id IN ({TOPIC_PAPERS})"
+        params = (topic,)
+    else:
+        condition = "paper_id=?"
+        params = (paper_id,)
+    if paper_id is None and topic is None:
+        sparse = [row - 1 for row, in db.execute(
+            'SELECT rowid FROM search WHERE search MATCH ? ORDER BY bm25(search,2.0,1.0) LIMIT 100',
+            (expression,),
+        )]
+    else:
+        sparse = [row for row, in db.execute(
+            'SELECT c.embedding_row FROM search CROSS JOIN chunks c ON c.embedding_row=search.rowid-1 '
+            f'WHERE search MATCH ? AND c.{condition} ORDER BY bm25(search,2.0,1.0) LIMIT 100',
+            (expression, *params),
+        )]
     dense = []
     if method in ('dense', 'hybrid'):
         os.environ.setdefault('HF_HUB_OFFLINE', '1')
@@ -228,8 +259,16 @@ def search(index, query, method='hybrid', k=5):
         assert model_info()['fingerprint'] == manifest['embedding']['fingerprint'], 'Query embedding fingerprint differs from index'
         vector = embed_query(query)
         matrix = np.load(index / 'embeddings.npy', mmap_mode='r', allow_pickle=False)
-        scores = matrix @ vector
-        dense = np.argsort(-scores, kind='stable')[:100].tolist()
+        if paper_id is None and topic is None:
+            scores = matrix @ vector
+            dense = np.argsort(-scores, kind='stable')[:100].tolist()
+        else:
+            subset = [row for row, in db.execute(
+                f'SELECT embedding_row FROM chunks WHERE {condition} ORDER BY embedding_row', params
+            )]
+            if subset:
+                scores = (matrix @ vector)[subset] if topic is not None else matrix[subset] @ vector
+                dense = [subset[i] for i in np.argsort(-scores, kind='stable')[:100]]
     if method == 'bm25':
         ranking = sparse
     elif method == 'dense':
@@ -240,15 +279,186 @@ def search(index, query, method='hybrid', k=5):
             for rank, row in enumerate(ranking, 1):
                 fused[row] += 1 / (60 + rank)
         ranking = [row for row, _ in fused.most_common()]
+    passages = {}
+    definition = None
+    if method == 'hybrid' and paper_id is None and k > 0:
+        passages = _comparison_passages(db, query) or _abbreviation_passages(db, query)
+        if passages and topic is not None:
+            allowed = set(subset)
+            passages = {row: text for row, text in passages.items() if row in allowed}
+        if passages:
+            ranking = list(passages)
+        elif PROSE_EVIDENCE:
+            definition = _ranked_definition(db, query, ranking[:k], sparse[:20])
+        if definition:
+            row, _, _ = definition
+            if row not in ranking[:k]:
+                ranking = [row, *(candidate for candidate in ranking if candidate != row)]
     results = []
     force_visual = bool(re.search(r'equation|formula|algorithm|công thức|thuật toán|tensor|gradient|loss|shape|norm|table|figure|chart|bảng|hình|biểu đồ', query, re.I))
     for row in ranking[:k]:
         item = db.execute('SELECT metadata_json FROM chunks WHERE embedding_row=?', (int(row),)).fetchone()
         chunk = json.loads(item[0])
+        if row in passages:
+            chunk['content'] = passages[row]
+            chunk['focused_prose'] = True
+        if definition and row == definition[0]:
+            chunk['content'] = definition[2]
+            chunk['focused_prose'] = True
         chunk['visual_grounding_required'] = chunk['visual_grounding_required'] or force_visual
         results.append(chunk)
     db.close()
     return results
+
+
+_TERM = r"([a-z][a-z0-9]{0,15}(?:-[a-z0-9]{1,12})?)"
+
+
+def _comparison_passages(db, question):
+    """Interleave supporting passages only when both terms have definitions."""
+    query = clean_request(question)
+    comparison = re.fullmatch(
+        r"(?:(?:so sánh|compare|how does|sự khác biệt giữa|what is the difference between) )?"
+        + _TERM + r" (?:và|and|vs\.?|khác(?: với)?|với|versus|differ from) "
+        + _TERM + r"(?: như thế nào| ở đâu| thế nào| ở điểm nào| là gì)?", query, re.I)
+    if comparison:
+        groups = [_term_passages(db, term.lower()) for term in comparison.groups()]
+        if all(groups):
+            return {row: text for pair in zip(*[list(g.items()) for g in groups])
+                    for row, text in pair}
+    return {}
+
+
+def _explicit_expansions(db, term):
+    """Find source phrases immediately followed by their initials."""
+    if not re.fullmatch(r"[A-Za-z]{2,12}", term):
+        return {}
+    initials = term.upper()
+    pattern = re.compile(r"\(\s*" + initials + r"s?\s*\)")
+    hits = {}
+    for row, raw in db.execute(
+        "SELECT rowid,content FROM search WHERE search MATCH ? LIMIT 2500",
+        (f'content:"{initials}"',),
+    ):
+        text = " ".join(raw.replace("*", "").replace("_", "").split())
+        for marker in pattern.finditer(text):
+            words = list(re.finditer(r"[A-Za-z]+(?:-[A-Za-z]+)*", text[:marker.start()]))[-(len(term)+5):]
+            connectors = {"the", "of", "for", "in", "on", "and", "to", "a", "from", "with", "by", "as", "at", "or"}
+            for i in range(len(words)-1, -1, -1):
+                phrase = text[words[i].start():marker.start()].strip()
+                if not re.fullmatch(r"[A-Za-z -]+", phrase):
+                    break
+                if words[i][0] in connectors:
+                    continue
+                tokens = [w[0] for w in words[i:] if w[0] not in connectors]
+                variants = [tokens]
+                if tokens[-1] in {"algorithm", "method", "model", "system"}:
+                    variants.append(tokens[:-1])
+                if any("".join(w[0] for w in group).upper() == initials
+                       or "".join(part[0] for w in group for part in w.split("-")).upper() == initials
+                       for group in variants):
+                    hits.setdefault(row-1, text[words[i].start():marker.end()+650])
+                    break
+            if row-1 in hits:
+                break
+        if len(hits) >= 3:
+            break
+    return hits
+
+
+def _abbreviation_passages(db, question):
+    query = clean_request(question)
+    expansion = re.fullmatch(
+        r"(?:(?:what does|what is the full (?:form|name) of|define|expand|giải thích(?: khái niệm)?) )?"
+        + _TERM + r"(?: stand for| là viết tắt của (?:cụm từ (?:tiếng Anh )?)?(?:gì|nào)|"
+        r" và nêu tên đầy đủ(?: bằng tiếng Anh)?| and spell out its full name|"
+        r" là gì(?: vậy)?\? giữ tên đầy đủ bằng tiếng Anh)?", query, re.I)
+    if not expansion and re.search(r"viết tắt|tên đầy đủ|stand for|full (?:name|form)", query, re.I):
+        acronyms = list(re.finditer(r"\b([A-Z]{2,12})\b", query))
+        if len(acronyms) == 1:
+            expansion = acronyms[0]
+    if expansion and expansion[1] != query:
+        passages = _explicit_expansions(db, expansion[1])
+        if passages:
+            return passages
+    match = re.fullmatch(
+        r"(?:(?:còn|giải thích|mô tả|trình bày|định nghĩa|explain|define|what does|what (?:is|are))"
+        r"(?: kỹ| chi tiết| về| cho tôi| the| an?)* )?"
+        r"(?:(?:mạng|mô hình|phương pháp|thuật toán|kiến trúc|cơ chế|kỹ thuật|độ đo|chỉ số|thước đo|điểm) )?"
+        + _TERM + r"(?: là gì| là như thế nào| in [a-z]+| thì sao| dùng để làm gì| đo (?:lường )?gì| measure| stand for)?", query, re.I)
+    if not match or len(match[1]) < 2 or (match[1] == query and not query.isupper()):
+        return {}
+    return _term_passages(db, match[1].lower())
+
+
+def _term_passages(db, term):
+    # The term is validated before constructing a quoted FTS phrase.
+    marker = re.compile(r"(?<![\w-])" + re.escape(term) +
+                        r"s?\b(?:[ -](?:score|measure|metric|curve)\b)?", re.I)
+    candidates = []
+    for row, raw in db.execute(
+        "SELECT rowid,content FROM search WHERE search MATCH ? LIMIT 2500",
+        (f'content:("{term}" OR "{term}s")' ,),
+    ):
+        text = " ".join(raw.replace("*", "").replace("_", "").split())
+        for m in marker.finditer(text):
+            start, end = m.span()
+            expanded = text[max(0, start-1):start] == "(" and text[end:end+1] == ")"
+            if expanded:
+                end += 1
+                prefix = text[:start-1].rstrip()
+                # Include at most one preceding word per initial. Compounds may
+                # contribute more than one letter, and stop words may intervene.
+                phrase = re.search(r"(?:[A-Za-z]+[ -]){0,7}[A-Za-z]+$", prefix[-110:])
+                if phrase:
+                    start = len(prefix) - len(phrase[0])
+            if not expanded and re.search(r"\b(?:of|for|with|by|between|than|from|using)\s+$",
+                                          text[max(0,start-15):start], re.I):
+                continue
+            tail = text[end:end+600]
+            if len(tail) < 40:
+                continue
+            strong = re.match(r"\s+(?:(?:is|are) (?:an? |the |one of |widely |commonly )|(?:is |are )?defined as |consists? of |refers? to |stands for |measures? |evaluates? |calculates? |computes? )", tail, re.I)
+            if not strong and not (expanded and re.match(r"\s+(?:is|are)\b", tail, re.I)):
+                continue
+            if re.match(r"\s+(?:is|are) (?:a |the )?(?:strong |common )?baseline\b", tail, re.I):
+                continue
+            score = 5 + 3*expanded + 3*bool(strong)
+            if re.match(r"\s+(?:is|are) (?:a |an )?(?:class of|type of|family of|method|technique|model|algorithm)\b", tail, re.I):
+                score += 2
+            if re.match(r"\s+(?:(?:is|are)(?: defined as)? (?:a |the )?)?(?:fraction|ratio|mean|average|product|number of|percentage|proportion|harmonic|measure of)\b", tail, re.I):
+                score += 4
+            score += min(2, len(marker.findall(tail)))
+            score -= 5 if re.match(r"\s+(?:is|are) the (?:best|worst|most|only|first|same)", tail, re.I) else 0
+            score -= 4 if re.search(r"\b(?:references|et al\.)", text[max(0,start-50):start], re.I) else 0
+            boundary = text.rfind(". ", 0, start)
+            first = boundary+2 if boundary >= 0 and start-boundary < 90 else start
+            candidates.append((score, row-1, text[first:end+900]))
+    passages = {}
+    for score, row, excerpt in sorted(candidates, reverse=True):
+        if score >= 8 and not any(
+                existing[:200].casefold() == excerpt[:200].casefold() for existing in passages.values()):
+            passages.setdefault(row, excerpt)
+        if len(passages) == 3:
+            break
+    return passages
+
+
+def _ranked_definition(db, question, selected, sparse):
+    from src.prose_evidence import focus_definitions, named_definitions
+
+    names = named_definitions(question)
+    if not names:
+        return None
+    best = None
+    for row in dict.fromkeys([*selected, *sparse]):
+        item = db.execute('SELECT metadata_json FROM chunks WHERE embedding_row=?', (int(row),)).fetchone()
+        match = focus_definitions(json.loads(item[0])['content'], names)
+        if match and (best is None or match[0] > best[1]):
+            best = (row, *match)
+            if match[0] == len(names):
+                break
+    return best
 
 
 if __name__ == '__main__':

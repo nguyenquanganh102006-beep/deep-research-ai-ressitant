@@ -16,6 +16,26 @@ from src.benchmark.scoring_local import summarize, review_id, citation_metrics
 PROTOCOL = read_json(CONFIG / 'protocol_v1.json')
 
 
+def synthetic_candidate(root):
+    """Bind a test-only freeze to the working tree without changing the historical freeze."""
+    candidate = read_json(CONFIG / 'final_candidate_v1.json')
+    candidate['benchmark_code_sha256'] = {
+        path.relative_to(PROJECT_ROOT).as_posix(): file_hash(path)
+        for path in sorted((PROJECT_ROOT / 'src/benchmark').glob('*.py'))
+    }
+    candidate['pipeline_code_sha256'] = pipeline_code_hashes()
+    candidate['phase6_code_sha256'] = {
+        path: file_hash(PROJECT_ROOT / path) for path in candidate['phase6_code_sha256']
+    }
+    judge = root / 'synthetic_judge.json'
+    judge.write_bytes(canonical({'version': 'v2', 'synthetic': True}))
+    candidate['judge_protocol_path'] = judge.relative_to(PROJECT_ROOT).as_posix()
+    candidate['judge_protocol_sha256'] = file_hash(judge)
+    path = root / 'synthetic_candidate.json'
+    path.write_bytes(canonical(candidate))
+    return path, candidate
+
+
 def packet(qid='q1', verified=True):
     evidence = [{'paper_id': 'paper', 'pdf_sha256': 'a' * 64, 'page_start': 1,
                  'page_end': 1, 'content': 'Source fact only.'}]
@@ -62,6 +82,10 @@ class LocalBenchmarkTests(unittest.TestCase):
         isolation = patch('src.benchmark.runner_local.RUNS', Path(runtime.name))
         isolation.start()
         self.addCleanup(isolation.stop)
+        resources = patch('src.benchmark.runner_local.capture_resource_metrics',
+                          return_value={'ram_available_bytes': 8 * 1024**3})
+        resources.start()
+        self.addCleanup(resources.stop)
 
     def test_frozen_test_runner_requires_freeze_before_reading_packets(self):
         from src.benchmark.runner_local import _run
@@ -72,13 +96,10 @@ class LocalBenchmarkTests(unittest.TestCase):
             read_packet_rows.assert_not_called()
 
     def test_frozen_test_manifest_binds_candidate_protocol_and_packets(self):
-        candidate_path = CONFIG / 'final_candidate_v1.json'
         protocol_path = CONFIG / 'final_test_protocol_v1.json'
-        candidate = read_json(candidate_path)
-        code_hashes = {path.relative_to(PROJECT_ROOT).as_posix(): file_hash(path) for path in
-                       sorted((PROJECT_ROOT / 'src/benchmark').glob('*.py'))}
         with tempfile.TemporaryDirectory(dir=PROJECT_ROOT / 'tests') as tmp:
             root = Path(tmp)
+            candidate_path, candidate = synthetic_candidate(root)
             packets_path = root / 'packets.jsonl'
             packets_path.write_bytes(b'test packet fixture without labels\n')
             freeze_path = root / 'freeze.json'
@@ -93,7 +114,7 @@ class LocalBenchmarkTests(unittest.TestCase):
                 'prompt_sha256': candidate['prompt_sha256'],
                 'track': 'retrieved_text_frozen', 'expected_test_question_count': 268,
                 'test_frozen_sha256': 'a' * 64, 'models': candidate['models'],
-                'thresholds': candidate['thresholds'], 'benchmark_code_sha256': code_hashes,
+                'thresholds': candidate['thresholds'], 'benchmark_code_sha256': candidate['benchmark_code_sha256'],
                 'pipeline_code_sha256': candidate['pipeline_code_sha256'],
                 'phase6_code_sha256': candidate['phase6_code_sha256'],
                 'retrieval': candidate['retrieval'],
@@ -115,19 +136,19 @@ class LocalBenchmarkTests(unittest.TestCase):
             self.assertEqual(verified['status'], 'frozen_before_test')
             self.assertEqual(protocol['split'], 'test')
             self.assertEqual(bound_manifest['packets'], 268)
+            candidate_path.write_bytes(canonical({**candidate, 'retrieval': {}}))
+            with self.assertRaisesRegex(ValueError, 'Candidate selection config differs'):
+                _validate_test_freeze(freeze_path, packets_path, protocol_path, head='fixture-head')
 
     def test_frozen_test_scorer_enforces_gates_on_synthetic_packets(self):
         import subprocess
         from scripts.score_frozen_test import score
 
-        candidate_path = CONFIG / 'final_candidate_v1.json'
-        protocol_path = CONFIG / 'final_test_protocol_v1.json'
-        candidate = read_json(candidate_path)
-        code_hashes = {path.relative_to(PROJECT_ROOT).as_posix(): file_hash(path) for path in
-                       sorted((PROJECT_ROOT / 'src/benchmark').glob('*.py'))}
-        pipeline_hashes = pipeline_code_hashes()
         with tempfile.TemporaryDirectory(dir=PROJECT_ROOT / 'tests') as tmp:
             root = Path(tmp)
+            candidate_path, candidate = synthetic_candidate(root)
+            code_hashes = candidate['benchmark_code_sha256']
+            pipeline_hashes = candidate['pipeline_code_sha256']
             run_dir = root / 'run'
             run_dir.mkdir()
             packets_path = root / 'packets.jsonl'
@@ -260,8 +281,7 @@ class LocalBenchmarkTests(unittest.TestCase):
         self.assertTrue(result['thinking_present'])
         self.assertEqual(citation_metrics(result['answer'], [1])['citations'], [1])
 
-    @patch('src.benchmark.runner_local.capture_resource_metrics', return_value={'ram_available_bytes': 3 * 1024**3})
-    def test_analysis_view_cannot_be_resumed_as_inference(self, _resources):
+    def test_analysis_view_cannot_be_resumed_as_inference(self):
         from scripts.normalize_benchmark_answers import normalize
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -323,8 +343,7 @@ class LocalBenchmarkTests(unittest.TestCase):
             self.assertEqual(row['status'], 'resource_ineligible')
             self.assertTrue(row['model_digest'])
 
-    @patch('src.benchmark.runner_local.capture_resource_metrics', return_value={})
-    def test_successful_transport_retry_keeps_error_log(self, _):
+    def test_successful_transport_retry_keeps_error_log(self):
         class TransientAdapter(FakeAdapter):
             transient = True
 
@@ -353,12 +372,13 @@ class LocalBenchmarkTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'packets.jsonl'
             path.write_bytes(canonical(packet()) + b'\n')
-            result = run(path, ['model'], Path(tmp) / 'run', adapter=adapter)
+            protocol = Path(tmp) / 'resource_protocol.json'
+            protocol.write_bytes(canonical({**PROTOCOL, 'ram_gate_timeout_seconds': 0}))
+            result = run(path, ['model'], Path(tmp) / 'run', adapter=adapter, protocol_path=protocol)
             self.assertEqual(result[0]['status'], 'resource_ineligible')
             self.assertEqual(adapter.calls, [])
 
-    @patch('src.benchmark.runner_local.capture_resource_metrics', return_value={})
-    def test_120_case_checkpoint_and_resume_without_network(self, _):
+    def test_120_case_checkpoint_and_resume_without_network(self):
         adapter = FakeAdapter()
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / 'packets.jsonl'
@@ -372,8 +392,7 @@ class LocalBenchmarkTests(unittest.TestCase):
             self.assertEqual(len(adapter.calls), calls)
             self.assertEqual(len(read_rows(output / 'predictions.jsonl')), 120)
 
-    @patch('src.benchmark.runner_local.capture_resource_metrics', return_value={})
-    def test_protocol_override_is_pinned_and_changed_seed_blocks_resume(self, _):
+    def test_protocol_override_is_pinned_and_changed_seed_blocks_resume(self):
         from src.benchmark.local_common import file_hash
         adapter = FakeAdapter()
         with tempfile.TemporaryDirectory() as tmp:
@@ -528,8 +547,7 @@ class LocalBenchmarkTests(unittest.TestCase):
             adapter.request('GET', '/test')
         self.assertEqual(ctx.exception.status, 'timeout')
 
-    @patch('src.benchmark.runner_local.capture_resource_metrics', return_value={})
-    def test_two_models_same_input_resume_and_digest_lock(self, _):
+    def test_two_models_same_input_resume_and_digest_lock(self):
         adapter = FakeAdapter()
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'packets.jsonl'
@@ -546,8 +564,7 @@ class LocalBenchmarkTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 run(path, ['a', 'b'], output, adapter=adapter, resume=True)
 
-    @patch('src.benchmark.runner_local.capture_resource_metrics', return_value={})
-    def test_unverified_evidence_never_calls_model(self, _):
+    def test_unverified_evidence_never_calls_model(self):
         adapter = FakeAdapter()
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / 'packets.jsonl'
@@ -556,8 +573,7 @@ class LocalBenchmarkTests(unittest.TestCase):
             self.assertEqual(result[0]['status'], 'evidence_unverified')
             self.assertEqual(adapter.calls, [])
 
-    @patch('src.benchmark.runner_local.capture_resource_metrics', return_value={})
-    def test_retry_only_failed_case_and_preserve_attempt_history(self, _):
+    def test_retry_only_failed_case_and_preserve_attempt_history(self):
         adapter = FakeAdapter()
         adapter.fail_once = True
         with tempfile.TemporaryDirectory() as tmp:
