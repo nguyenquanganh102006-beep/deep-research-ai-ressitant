@@ -1,0 +1,4 @@
+# Preserve byte hashes used by the historical frozen benchmark.
+configs/benchmark/final_test_protocol_v1.json text eol=lf
+configs/benchmark/prompt_v1.txt text eol=crlf
+start.cmd text eol=crlf
