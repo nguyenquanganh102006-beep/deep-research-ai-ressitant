@@ -1,4 +1,5 @@
 """Verify the frozen comparison and generate a two-column report from AI reviews."""
+import csv
 import hashlib
 import json
 from pathlib import Path
@@ -50,6 +51,17 @@ def main():
                                       (row, grade["score"], row.get("citations", []))]:
             entry["points"] = points
             entry["covered"] = bool(expected) and expected <= set(pages)
+    report_dir = Path("docs/report")
+    report_dir.mkdir(parents=True, exist_ok=True)
+    with (report_dir / "scores.csv").open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(["id", "category", "b0_points", "final_points", "b0_pages_covered",
+                         "final_pages_covered", "b0_seconds", "final_seconds"])
+        for key in sorted(gold):
+            left, right = old[key], new[key]
+            writer.writerow([key, gold[key]["category"], left["points"], right["points"],
+                             int(left["covered"]), int(right["covered"]),
+                             left["pipeline_seconds"], right["pipeline_seconds"]])
     retries = FINAL / "ram-attempts.jsonl"
     attempts = len(retries.read_text(encoding="utf-8").splitlines()) if retries.exists() else 0
     lines = [

@@ -36,6 +36,8 @@ Bản dữ liệu trên máy nghiên cứu có 100.884 bản ghi arXiv và 2.000
 
 ## Báo cáo và kiểm thử
 
+**[Hồ sơ viết báo cáo](docs/report/README.md)** tập hợp tiến độ, kế hoạch, kết quả và bảng điểm từng câu. Đọc mục này trước khi tổng hợp số liệu.
+
 - [So sánh B0 và bản cuối](docs/FINAL_BENCHMARK.md) đánh giá từng PDF với lịch sử trống. Điểm này không đại diện cho tìm kiếm toàn kho.
 - [Bộ đánh giá](docs/data/BENCHMARK_DATASET_SUMMARY.md) · [Danh mục](docs/data/CATALOG_V1.md) · [Kho PDF](docs/data/CORPUS_V1.md)
 
