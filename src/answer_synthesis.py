@@ -30,7 +30,7 @@ def _missing(model, mode, start, trace):
                 image_context_retry=False, done_reason="missing_evidence")
 
 
-def synthesize(question, mode, evidence, model, *, multi=False, client=None, pdf=None, hints=()):
+def synthesize(question, mode, evidence, model, *, multi=False, client=None, pdf=None, hints=(), budgeted=False):
     from src.adaptive_qa import algorithm_blocks, algorithm_name, focused_pdf, topics
     from src.llm import ollama_client
     from config import NUM_CTX
@@ -65,13 +65,16 @@ def synthesize(question, mode, evidence, model, *, multi=False, client=None, pdf
             eq = re.search(r"(?m)^.{0,50}(?:=|\\frac|∑)", text)
             if eq:
                 offset = max(0, eq.start()-220)
-        excerpt = text[offset:offset+limit]
+        # Structured retrieval has already allocated the model's token budget.
+        excerpt = text if budgeted else text[offset:offset+limit]
         entry = {"id": number, "paper": doc, "text": excerpt}
         if item.get("paper_title"):
             entry["paper_title"] = item["paper_title"][:150]
+        if budgeted and item.get("heading_path"):
+            entry["heading_path"] = item["heading_path"][:180]
         texts.append(entry)
         trace.append(dict(chunk_id=item["chunk_id"], page_start=item["page_start"],
-                          page_end=item["page_end"], sent_chars=len(excerpt), truncated=len(text)>limit))
+                          page_end=item["page_end"], sent_chars=len(excerpt), truncated=len(text)>len(excerpt)))
     prose = mode in PROSE_LIMITS
     sentence_limit = PROSE_LIMITS.get(mode, MAX_SENTENCES)
     fields = {"sentences": {"type": "array", "items": {"type": "string"},

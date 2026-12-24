@@ -19,3 +19,4 @@ tmp/
 /tests/questions.json
 /docs/FINAL_PROGRESS.md
 /docs/AGENT_LOG.md
+!/.env.example

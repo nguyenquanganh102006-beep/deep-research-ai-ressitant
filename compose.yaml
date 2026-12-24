@@ -1,0 +1,45 @@
+name: deepresearch-structured
+services:
+  postgres:
+    image: postgres:16.6-bookworm
+    ports: ["127.0.0.1:15432:5432"]
+    environment:
+      POSTGRES_USER: deepresearch
+      POSTGRES_DB: deepresearch
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes: ["pg:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "deepresearch"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+  qdrant:
+    image: qdrant/qdrant:v1.15.4
+    ports: ["127.0.0.1:16333:6333"]
+    volumes: ["vectors:/qdrant/storage"]
+    environment:
+      QDRANT__STORAGE__PERFORMANCE__MAX_SEARCH_THREADS: 2
+      QDRANT__STORAGE__OPTIMIZERS__MAX_OPTIMIZATION_THREADS: 1
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/localhost/6333 && printf 'GET /readyz HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '200 OK' <&3"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+  neo4j:
+    image: neo4j:5.26.0-community
+    ports: ["127.0.0.1:17687:7687"]
+    environment:
+      NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?set NEO4J_PASSWORD}
+      NEO4J_server_memory_heap_initial__size: 128m
+      NEO4J_server_memory_heap_max__size: 384m
+      NEO4J_server_memory_pagecache_size: 96m
+    volumes: ["graph:/data"]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/localhost/7687"]
+      interval: 15s
+      timeout: 5s
+      retries: 15
+volumes:
+  pg:
+  vectors:
+  graph:

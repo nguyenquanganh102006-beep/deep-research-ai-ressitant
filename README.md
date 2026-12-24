@@ -14,8 +14,12 @@ Mở [localhost trên cổng 8501](http://localhost:8501). Lần đầu cần m�
 
 ## Dùng thử
 
-- **Hỏi PDF** · Kéo thả tài liệu, xử lý rồi hỏi “Phương pháp đề xuất khác baseline ở bước nào? Dẫn trang và nêu số liệu nếu có.” Mở trích dẫn để đối chiếu với PDF gốc.
+**Tìm kiếm có cấu trúc và đồ thị nghiên cứu** · Sau khi [cấu hình và lập chỉ mục Corpus C](docs/STRUCTURED_SEARCH.md), chạy `.\start.cmd --structured`. Tab **Nghiên cứu** cho phép tìm bài, tìm đoạn theo loại nội dung, xem quan hệ có dẫn nguồn và hỏi riêng một mục. Chế độ cũ vẫn dùng được độc lập.
+
+- **Hỏi PDF** · Tìm bài theo tên, từ khóa, mã arXiv hoặc DOI. Chọn **Hỏi riêng bài này trong kho** để dùng ngay chỉ mục có sẵn hoặc **Tải PDF và hỏi** để lấy bản toàn văn từ arXiv và lưu cục bộ. Cách khác là kéo thả tài liệu, xử lý rồi hỏi “Phương pháp đề xuất khác baseline ở bước nào? Dẫn trang và nêu số liệu nếu có.” Mở trích dẫn để đối chiếu với PDF gốc.
 - **Kho tài liệu** · Tìm theo tên bài, mã arXiv hoặc DOI. Bộ lọc chủ đề giới hạn nguồn trả lời. Ô tìm bài vẫn tra toàn danh mục.
+- **Catalog B** · Duyệt danh mục arXiv theo ngành và năm, đọc tóm tắt, mở bản gốc hoặc chuyển sang hỏi trên bài đã chọn.
+- **Corpus C** · Duyệt PDF có sẵn theo sáu chủ đề và năm, hỏi riêng một bài hoặc tải bản PDF.
 - **Lịch sử** · Chọn lại cuộc trò chuyện theo phạm vi. Xóa cuộc trò chuyện sẽ giữ nguyên tài liệu.
 
 Bản dữ liệu trên máy nghiên cứu có 100.884 bản ghi arXiv và 2.000 PDF đã lập chỉ mục. Git không chứa dữ liệu, chỉ mục, mô hình hay lịch sử chat. Hỏi PDF riêng hoạt động độc lập với kho chung.

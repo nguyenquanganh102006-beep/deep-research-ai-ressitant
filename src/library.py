@@ -116,3 +116,77 @@ def number_corpus_sources(matches: list[dict]) -> tuple[list[dict], dict[int, di
 def valid_citation_numbers(result: dict) -> list[int]:
     """Return cited identifiers that were actually included in the model context."""
     return sorted(set(result.get("citations", [])) & set(result.get("evidence_pages", [])))
+
+
+def download_arxiv_pdf(paper_id: str, max_bytes: int) -> bytes:
+    """Fetch only a selected arXiv identifier, within the upload size budget."""
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+
+    match = re.fullmatch(r"arxiv:([0-9]{4}\.[0-9]{4,5}|[a-zA-Z.-]+/[0-9]{7})", paper_id)
+    if not match:
+        raise ValueError("Mã arXiv không hợp lệ.")
+    request = Request("https://arxiv.org/pdf/" + match[1],
+                      headers={"User-Agent": "DeepResearchLite/1.0", "Accept": "application/pdf"})
+    try:
+        with urlopen(request, timeout=35) as response:
+            data = response.read(max_bytes + 1)
+    except HTTPError as exc:
+        raise ValueError(f"arXiv chưa cung cấp được PDF (HTTP {exc.code}). Hãy thử lại sau.") from exc
+    except OSError as exc:
+        raise ValueError("Không kết nối được với arXiv. Hãy kiểm tra mạng hoặc tải PDF thủ công.") from exc
+    if len(data) > max_bytes:
+        raise ValueError(f"PDF vượt giới hạn {max_bytes // (1024 * 1024)} MB.")
+    if b"%PDF-" not in data[:1024]:
+        raise ValueError("arXiv không trả về tệp PDF. Hãy mở bài gốc để kiểm tra.")
+    return data
+
+
+def browse_papers(corpus: bool, query: str, topic: str, year: int | None, page: int, size: int = 6):
+    """Page over metadata only. Never search PDF chunks in the browser."""
+    path = CORPUS_INDEX / "search.sqlite" if corpus else CATALOG_DB
+    table = "papers" if corpus else "works"
+    topic_col = "json_extract(metadata_json,'$.corpus_primary_topic')" if corpus else "primary_topic"
+    year_col = "json_extract(metadata_json,'$.publication_year')" if corpus else "publication_year"
+    clauses, args = [], []
+    if topic:
+        clauses.append(topic_col + " = ?")
+        args.append(topic)
+    if year:
+        clauses.append(year_col + " = ?")
+        args.append(year)
+    term = re.sub(r"^(?:https?://(?:www\.)?arxiv.org/(?:abs|pdf)/|arxiv:|https?://doi.org/)", "", query.strip(), flags=re.I)
+    term = re.sub(r"\.pdf$", "", term, flags=re.I)
+    if re.fullmatch(r"(?:\d{4}\.\d{4,5}|[a-zA-Z.-]+/\d{7})(?:v\d+)?", term):
+        clauses.append("paper_id = ?")
+        args.append("arxiv:" + re.sub(r"v\d+$", "", term))
+    elif term.startswith("10.") and "/" in term:
+        doi = "lower(json_extract(metadata_json,'$.doi'))" if corpus else "normalized_doi"
+        clauses.append(doi + " = ?")
+        args.append(term.lower())
+    elif term:
+        words = re.findall(r"\w+", term)[:24]
+        if not words:
+            return 0, []
+        if corpus:
+            for word in words:
+                clauses.append("instr(lower(json_extract(metadata_json,'$.title') || ' ' || coalesce(json_extract(metadata_json,'$.abstract'),'')), ?) > 0")
+                args.append(word.lower())
+        else:
+            clauses.append("paper_id IN (SELECT paper_id FROM search WHERE search MATCH ?)")
+            args.append(" AND ".join(f'"{word}"' for word in words))
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    with closing(open_snapshot(path)) as db:
+        count = db.execute(f"SELECT count(*) FROM {table}" + where, args).fetchone()[0]
+        rows = db.execute(f"SELECT metadata_json FROM {table}" + where +
+                          " ORDER BY paper_id DESC LIMIT ? OFFSET ?",
+                          [*args, size, page * size]).fetchall()
+        return count, [json.loads(row[0]) for row in rows]
+
+
+def publication_years(corpus: bool):
+    path = CORPUS_INDEX / "search.sqlite" if corpus else CATALOG_DB
+    sql = ("SELECT DISTINCT json_extract(metadata_json,'$.publication_year') FROM papers"
+           if corpus else "SELECT DISTINCT publication_year FROM works")
+    with closing(open_snapshot(path)) as db:
+        return [year for year, in db.execute(sql + " ORDER BY 1 DESC") if year]

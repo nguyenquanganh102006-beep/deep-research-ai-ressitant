@@ -920,7 +920,7 @@ def _format_evidence(
         text = str(item.get("content") or "").strip()
         context_truncated = False
         focused = None
-        if len(text) > per_item_limit:
+        if len(text) > per_item_limit and not (numbered_sources and item.get("structured_budgeted")):
             if len(terms) >= 3 and is_prose(item):
                 focused = focus_prose(text, terms, per_item_limit)
             text = focused or text[:per_item_limit].rsplit("\n", 1)[0].rstrip()
@@ -944,7 +944,10 @@ def _format_evidence(
             })
         warning_line = "\nParser warning: " + "; ".join(warnings) if warnings else ""
         if numbered_sources:
-            sections.append(f"[Trang {page_label}]{warning_line}\n{text}")
+            location = ""
+            if item.get("structured_budgeted"):
+                location = f"\n{str(item.get('paper_title') or '')[:150]} · {section[:180]}"
+            sections.append(f"[Trang {page_label}]{warning_line}{location}\n{text}")
             continue
         sections.append(
             f"[Chunk {item.get('chunk_id')} | Trang {page_label} | "

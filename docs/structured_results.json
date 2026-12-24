@@ -1,0 +1,129 @@
+{
+  "checked_at": "2026-12-24T11:24:31+07:00",
+  "tests": {
+    "run": 350,
+    "skipped": 0,
+    "failed": 0
+  },
+  "locator_check": {
+    "papers": 2000,
+    "chunks": 169616,
+    "errors": 0
+  },
+  "index": [
+    {
+      "manifest": 2000,
+      "coverage": {
+        "READY": 2000
+      },
+      "other_papers": 0
+    },
+    {
+      "status": "READY",
+      "graph_status": "READY",
+      "count": 2000
+    },
+    {
+      "sections": 37239,
+      "chunks": 169616
+    },
+    {
+      "sql_errors": {
+        "ready_without_chunks": 0,
+        "untracked_sections": 0,
+        "unpublished_ready": 0,
+        "invalid_chunk_sources": 0
+      }
+    },
+    {
+      "vectors": {
+        "paper": {
+          "expected": 2000,
+          "actual": 2000,
+          "missing": 0,
+          "orphan": 0,
+          "invalid": 0,
+          "examples": []
+        },
+        "section": {
+          "expected": 34345,
+          "actual": 34345,
+          "missing": 0,
+          "orphan": 0,
+          "invalid": 0,
+          "examples": []
+        },
+        "chunk": {
+          "expected": 169616,
+          "actual": 169616,
+          "missing": 0,
+          "orphan": 0,
+          "invalid": 0,
+          "examples": []
+        }
+      }
+    }
+  ],
+  "graph": {
+    "nodes": {
+      "Author": 7895,
+      "Concept": 22,
+      "Method": 491,
+      "Paper": 2000,
+      "Model": 139,
+      "Task": 19,
+      "Dataset": 18
+    },
+    "edges": {
+      "WRITTEN_BY": 7895,
+      "MENTIONS": 8009,
+      "USES": 186,
+      "PROPOSES": 622,
+      "EVALUATED_ON": 10,
+      "CITES": 32,
+      "ADDRESSES": 2
+    }
+  },
+  "graph_audit": {
+    "active_indexed": 2000,
+    "missing_paper_nodes": [],
+    "graph_status": [
+      {
+        "graph_status": "READY",
+        "graph_version": "kg5:qwen3.5:4b:1",
+        "n": 1
+      },
+      {
+        "graph_status": "READY",
+        "graph_version": "kg5:rules",
+        "n": 1999
+      }
+    ],
+    "citations": [
+      {
+        "resolution_status": "EXTERNAL",
+        "n": 10134
+      },
+      {
+        "resolution_status": "RESOLVED",
+        "n": 32
+      },
+      {
+        "resolution_status": "UNRESOLVED",
+        "n": 61864
+      }
+    ],
+    "valid_edges": {
+      "WRITTEN_BY": 7895,
+      "MENTIONS": 8009,
+      "USES": 186,
+      "PROPOSES": 622,
+      "EVALUATED_ON": 10,
+      "CITES": 32,
+      "ADDRESSES": 2
+    },
+    "missing_citation_edges": 0,
+    "invalid_stored_edges": 0,
+    "invalid_sample": []
+  }
+}

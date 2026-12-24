@@ -14,16 +14,18 @@ from urllib.error import URLError
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def ensure_packages():
+def ensure_packages(structured=False):
     if sys.version_info[:2] != (3, 11) or sys.prefix == sys.base_prefix:
         raise SystemExit("Hãy dùng môi trường ảo Python 3.11.")
     files = ["requirements.txt", "requirements-catalog.txt", "constraints-demo.txt"]
+    if structured:
+        files.append("requirements-structured.txt")
     key = hashlib.sha256(b"".join(Path(name).read_bytes() for name in files)).hexdigest()
     marker = Path(sys.prefix) / ".dr-installed"
     if not marker.exists() or marker.read_text() != key:
         install = [sys.executable, "-m", "pip", "install"]
         subprocess.run(install + ["torch==2.15.0+cpu", "--index-url", "https://download.pytorch.org/whl/cpu"], check=True)
-        subprocess.run(install + ["-r", files[0], "-c", files[2]], check=True)
+        subprocess.run(install + ["-r", files[-1] if structured else files[0], "-c", files[2]], check=True)
         subprocess.run([sys.executable, "-m", "pip", "check"], check=True)
         marker.write_text(key)
 
@@ -37,9 +39,21 @@ def main():
     os.chdir(ROOT)
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
+    parser.add_argument("--structured", action="store_true", help="Bật tab Nghiên cứu và dịch vụ Docker")
     parser.add_argument("--port", type=int, default=8501)
     args = parser.parse_args()
-    ensure_packages()
+    ensure_packages(args.structured)
+    if args.structured:
+        if not Path(".env").is_file():
+            raise SystemExit("Chưa cấu hình kho nghiên cứu. Xem docs/STRUCTURED_SEARCH.md.")
+        os.environ["RETRIEVAL_MODE"] = "structured"
+        subprocess.run(["docker", "compose", "up", "-d", "--wait", "postgres"], check=True)
+        for service in ("qdrant","neo4j"):
+            if subprocess.call(["docker","compose","up","-d","--wait",service]):
+                print(f"{service} chưa sẵn sàng. Ứng dụng sẽ dùng các nguồn còn lại.")
+        sys.path.insert(0, str(ROOT))
+        from src.structured.api import health
+        print("Trạng thái kho", health())
     ollama = shutil.which("ollama")
     if not ollama:
         raise SystemExit("Cài Ollama rồi mở lại terminal.")

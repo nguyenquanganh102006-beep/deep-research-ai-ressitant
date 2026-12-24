@@ -28,7 +28,7 @@ from config import (
     PROCEDURE_EVIDENCE, TABLE_LAYOUT_EVIDENCE,
 )
 from src.library import (
-    CATALOG_DB, CORPUS_INDEX, available_papers, number_corpus_sources, search_catalog, valid_citation_numbers,
+    CATALOG_DB, CORPUS_INDEX, available_papers, download_arxiv_pdf, number_corpus_sources, search_catalog, valid_citation_numbers,
 )
 from src.storage import append_jsonl, list_documents, paper_dir, read_json
 
@@ -174,6 +174,8 @@ def _render_cited_pages(pdf_path, result):
 
 
 HOME, PDF, LIBRARY = "Trang chủ", "Hỏi PDF", "Kho tài liệu"
+from src.structured import enabled as structured_enabled
+RESEARCH = "Nghiên cứu"
 
 
 def navigate(destination):
@@ -212,12 +214,21 @@ from src.library import corpus_record
 def select_thread(scope, thread):
     st.session_state["thread:" + scope] = thread
     kind, identifier = scope.split(":", 1)
+    if kind == "research":
+        if not structured_enabled():
+            st.session_state.history_notice = "Hãy bật tìm kiếm có cấu trúc để mở hội thoại này."
+            return
+        st.session_state.research_scope = scope
+        st.session_state.research_view = "Hỏi đáp"
+        navigate(RESEARCH)
+        return
     if kind == "pdf":
         if identifier and not (paper_dir(identifier) / "metadata.json").is_file():
             st.session_state.history_notice = "PDF của cuộc trò chuyện này không còn trong thư viện."
             return
         st.session_state.active_document_id = identifier
         st.session_state.pop("document_choice", None)
+        st.session_state.pop("pdf_hits", None)
         st.session_state.opening_pdf_thread = True
         navigate(PDF)
     else:
@@ -242,6 +253,9 @@ def start_new():
         scope = "pdf:" + (st.session_state.get("active_document_id") or "")
     elif st.session_state.navigation == LIBRARY:
         scope = "library:" + (st.session_state.get("selected_paper") or "all")
+    elif st.session_state.navigation == RESEARCH:
+        from src.structured.ui import scope_of
+        scope = st.session_state.get("research_scope", scope_of())
     else:
         scope = "library:all"
     select_thread(scope, uuid4().hex)
@@ -304,6 +318,8 @@ with st.sidebar:
         selected_source = st.session_state.get("library_scope", st.session_state.get("selected_paper"))
         scope = ("pdf:" + (selected_doc or "") if current == PDF
                  else "library:" + (selected_source or "all") if current == LIBRARY else "")
+        if current == RESEARCH:
+            scope = st.session_state.get("research_scope", "")
         active = st.session_state.get("thread:" + scope,
             next((tid for source, tid, _, _ in recent if source == scope), None))
         duplicates = Counter(" ".join(title.split())[:80] for _, _, title, _ in recent)
@@ -358,10 +374,18 @@ def show_topic_scope():
             st.caption("Chỉ các PDF đã lập chỉ mục được dùng làm nguồn. Kết quả tìm kiếm có thể bỏ sót đoạn liên quan.")
 
 
-home, pdf, library = st.tabs([HOME, PDF, LIBRARY], key="navigation", on_change="rerun")
+home, pdf, library, catalog_tab, corpus_tab, *research_tabs = st.tabs(
+    [HOME, PDF, LIBRARY, "Catalog B", "Corpus C"] + ([RESEARCH] if structured_enabled() else []),
+    key="navigation", on_change="rerun"
+)
 entering_pdf = pdf.open and st.session_state.get("last_tab") != PDF
 st.session_state.last_tab = st.session_state.navigation
 opening_thread = st.session_state.pop("opening_pdf_thread", False)
+if research_tabs and research_tabs[0].open:
+    from src.structured.ui import workspace
+    with research_tabs[0]:
+        workspace(open_thread, model_name)
+    st.stop()
 if home.open:
     st.html(f"""
     <section class="dr-hero">
@@ -424,6 +448,95 @@ def prepare_search():
     task = pool.submit(warm_search)
     pool.shutdown(wait=False)
     return task
+
+
+def open_indexed_article(paper):
+    st.session_state.pop("pdf_hits", None)
+    st.session_state.catalog_results = [paper]
+    st.session_state.selected_paper = paper["paper_id"]
+    st.session_state.pop("library_scope", None)
+    navigate(LIBRARY)
+
+
+def prepare_catalog_import(paper):
+    st.session_state.pdf_hits = [paper]
+    st.session_state.pop("pdf_hit", None)
+    navigate(PDF)
+
+
+def show_browser(corpus):
+    from src.library import browse_papers, publication_years
+
+    prefix = "corpus_view" if corpus else "catalog_view"
+    root = CORPUS_INDEX if corpus else CATALOG_DB.parent
+    total = snapshot_size(root / "manifest.json")
+    st.header("Thư viện PDF" if corpus else "Danh mục nghiên cứu")
+    st.caption(f"{total} PDF đã lập chỉ mục · Chọn một bài để hỏi hoặc tải bản gốc." if corpus else
+               f"{total} bài báo arXiv · Xem tóm tắt trước khi chọn bài để hỏi.")
+    topics = ({key: label for key, (label, _) in TOPICS.items()} if corpus else
+              {"computer_science": "Khoa học máy tính", "mathematics": "Toán học", "statistics": "Thống kê"})
+    pg = prefix + "_page"
+
+    def reset_page():
+        st.session_state[pg] = 0
+
+    with st.container(border=True):
+        query = st.text_input("Tìm bài báo", placeholder="Tên bài, từ khóa, mã arXiv hoặc DOI",
+                              key=prefix+"_query", on_change=reset_page)
+        a, b = st.columns([2, 1])
+        topic = a.selectbox("Chủ đề", ["", *topics], format_func=lambda t: topics.get(t, "Tất cả chủ đề"),
+                            key=prefix+"_topic", on_change=reset_page)
+        year = b.selectbox("Năm xuất bản", [None, *publication_years(corpus)],
+                           format_func=lambda y: str(y) if y else "Tất cả các năm",
+                           key=prefix+"_year", on_change=reset_page)
+    page = st.session_state.get(pg, 0)
+    size = 6
+    count, papers = browse_papers(corpus, query, topic, year, page, size)
+    if not count:
+        st.info("Không có bài phù hợp. Thử bỏ bộ lọc hoặc tìm bằng từ khóa tiếng Anh.")
+        return
+    try:
+        local = available_papers(papers)
+    except (sqlite3.Error, OSError, ValueError):
+        local = {}
+        st.warning("Không đọc được chỉ mục PDF. Bạn vẫn có thể xem thông tin bài báo.")
+    pages = (count + size - 1) // size
+    left, prev, nxt = st.columns([3, 1, 1], vertical_alignment="center")
+    left.caption(f"{count:,} kết quả · Trang {page+1}/{pages}".replace(",", "."))
+    for col, step, label in [(prev, -1, "Trước"), (nxt, 1, "Sau")]:
+        col.button(label, key=prefix+label, disabled=not 0 <= page+step < pages,
+                   on_click=st.session_state.update, args=({pg: page+step},), width="stretch")
+    for paper in papers:
+        key = paper["paper_id"]
+        uid = prefix + key
+        with st.container(border=True):
+            st.markdown("**" + paper["title"] + "**")
+            authors = paper.get("author_names") or []
+            st.caption(" · ".join(filter(None, [str(paper.get("publication_year") or ""), key,
+                       ", ".join(authors[:3]) + ("…" if len(authors) > 3 else "")])))
+            with st.expander("Tóm tắt"):
+                st.text(paper.get("abstract") or "Chưa có tóm tắt.")
+            action, source = st.columns(2)
+            if key in local:
+                action.button("Hỏi bài này", key=uid, type="primary", width="stretch",
+                              on_click=open_indexed_article, args=(paper,))
+            else:
+                action.button("Mở trong Hỏi PDF", key=uid, width="stretch",
+                              on_click=prepare_catalog_import, args=(paper,))
+            if corpus and key in local:
+                source.download_button("Tải PDF", local[key][1].read_bytes, mime="application/pdf",
+                                       file_name=key.replace(":", "-")+".pdf", key=uid+"file",
+                                       on_click="ignore", width="stretch")
+            else:
+                source.link_button("Xem trên arXiv", "https://arxiv.org/abs/"+key.removeprefix("arxiv:"), width="stretch")
+
+
+if catalog_tab.open or corpus_tab.open:
+    try:
+        show_browser(corpus_tab.open)
+    except (OSError, sqlite3.Error, ValueError):
+        st.warning("Không mở được dữ liệu của thư viện này. Bạn vẫn có thể dùng tab Hỏi PDF.")
+    st.stop()
 
 
 if library.open:
@@ -648,7 +761,7 @@ from src.retriever import retrieve
 PAPERS_DIR.mkdir(parents=True, exist_ok=True)
 st.html('<div class="dr-kicker">TÀI LIỆU CÁ NHÂN</div>')
 st.header("Hỏi trên một PDF")
-st.caption(f"Tải lên tối đa {MAX_UPLOAD_BYTES // (1024 * 1024)} MB và {MAX_PAGES} trang hoặc chọn một PDF đã lưu.")
+st.caption(f"Tìm bài trong danh mục hoặc dùng PDF của bạn. Giới hạn khi nhập PDF mới là {MAX_UPLOAD_BYTES // (1024 * 1024)} MB và {MAX_PAGES} trang.")
 @st.cache_data(ttl=15, max_entries=4, show_spinner=False)
 def saved_documents(root):
     from src.document_titles import document_title, filename_label
@@ -675,6 +788,67 @@ def current_index_valid(directory, metadata):
     return valid_index(directory, metadata, stamps)
 
 
+def pdf_catalog_picker():
+    with st.form("pdf_catalog_form"):
+        left, right = st.columns([4, 1], vertical_alignment="bottom")
+        query = left.text_input(
+            f"Tìm trong {snapshot_size(CATALOG_DB.with_name('manifest.json'))} bài báo arXiv",
+            placeholder="Tên bài báo, từ khóa, mã arXiv hoặc DOI",
+        )
+        submitted = right.form_submit_button("Tìm bài", width="stretch")
+    if submitted:
+        st.session_state.pdf_hits = []
+        if not any(c.isalnum() for c in query):
+            st.info("Nhập tên bài, từ khóa hoặc mã bài báo.")
+        else:
+            try:
+                st.session_state.pdf_hits = search_catalog(query)
+                st.session_state.pop("pdf_hit", None)
+                if not st.session_state.pdf_hits:
+                    st.info("Không tìm thấy bài phù hợp. Thử từ khóa tiếng Anh hoặc mã arXiv.")
+            except (OSError, ValueError, sqlite3.Error):
+                st.warning("Chưa mở được danh mục. Bạn vẫn có thể tải PDF từ máy.")
+    hits = st.session_state.get("pdf_hits", [])
+    if not hits:
+        return
+    by_id = {item["paper_id"]: item for item in hits}
+    key = st.selectbox("Chọn bài báo", list(by_id), key="pdf_hit",
+                       format_func=lambda k: by_id[k]["title"])
+    paper = by_id[key]
+    authors = paper.get("author_names") or []
+    st.caption(" · ".join(filter(None, [str(paper.get("publication_year") or ""), key,
+                                       ", ".join(authors[:3]) + ("…" if len(authors)>3 else "")])))
+    with st.expander("Tóm tắt bài báo"):
+        st.text(paper.get("abstract") or "Chưa có tóm tắt.")
+    try:
+        indexed = key in available_papers([paper])
+    except (OSError, ValueError, sqlite3.Error):
+        indexed = False
+    action, link = st.columns([2, 1])
+    link.link_button("Xem trên arXiv", "https://arxiv.org/abs/" + key.removeprefix("arxiv:"), width="stretch")
+    if indexed:
+        action.button("Hỏi riêng bài này trong kho", on_click=open_indexed_article,
+                      args=(paper,), type="primary", width="stretch")
+    elif action.button("Tải PDF và hỏi", type="primary", width="stretch"):
+        try:
+            with st.spinner("Đang tải PDF từ arXiv…"):
+                data = download_arxiv_pdf(key, MAX_UPLOAD_BYTES)
+        except ValueError as exc:
+            st.warning(str(exc))
+            st.stop()
+        return data, key.removeprefix("arxiv:").replace("/", "-") + ".pdf"
+
+
+documents = saved_documents(PAPERS_DIR)
+incoming = None
+if st.session_state.get("pdf_ingestion") is None:
+    incoming = pdf_catalog_picker()
+    if st.session_state.get("pdf_hits") and not incoming:
+        if st.button("Đóng kết quả và quay lại PDF đã lưu"):
+            st.session_state.pop("pdf_hits", None)
+            st.rerun()
+        st.stop()
+    st.caption("Hoặc tải PDF từ máy")
 documents = saved_documents(PAPERS_DIR)
 with st.container(key="pdf_drop"):
     uploaded = st.file_uploader(
@@ -684,12 +858,12 @@ with st.container(key="pdf_drop"):
         max_upload_size=max(1, MAX_UPLOAD_BYTES // (1024 * 1024)),
         help="PDF được lưu cục bộ dưới data/papers/.",
     )
-if uploaded is not None or st.session_state.get("pdf_ingestion") is not None:
+if incoming or uploaded is not None or st.session_state.get("pdf_ingestion") is not None:
     job = st.session_state.get("pdf_ingestion")
-    if st.button("Xử lý tài liệu", type="primary", disabled=uploaded is None or job is not None):
+    if incoming or st.button("Xử lý tài liệu", type="primary", disabled=uploaded is None or job is not None):
         from concurrent.futures import ThreadPoolExecutor
         pool = ThreadPoolExecutor(max_workers=1)
-        job = pool.submit(ingest_pdf_bytes, uploaded.getvalue(), uploaded.name)
+        job = pool.submit(ingest_pdf_bytes, *(incoming or (uploaded.getvalue(), uploaded.name)))
         pool.shutdown(wait=False)
         st.session_state.pdf_ingestion = job
     if job is not None:
@@ -702,6 +876,7 @@ if uploaded is not None or st.session_state.get("pdf_ingestion") is not None:
                 else f"Đã xử lý {metadata['page_count']} trang. Bạn có thể đặt câu hỏi."
             )
             st.session_state.upload_serial = st.session_state.get("upload_serial", 0) + 1
+            st.session_state.pop("pdf_hits", None)
             saved_documents.clear()
             st.session_state.document_choice = metadata["document_id"]
             st.session_state.pop("pdf_ingestion", None)
@@ -759,7 +934,7 @@ if selected_id != st.session_state.get("active_document_id"):
     st.session_state.active_document_id = selected_id
 
 if not selected_id:
-    st.info("Tải lên PDF ở phía trên để bắt đầu. Tài liệu đã lập chỉ mục sẽ xuất hiện ở đây sau khi mở lại app.")
+    st.info("Tìm bài báo hoặc tải lên PDF để bắt đầu. Tài liệu đã lập chỉ mục sẽ xuất hiện ở đây sau khi mở lại app.")
     st.stop()
 
 metadata = document_by_id[selected_id]
