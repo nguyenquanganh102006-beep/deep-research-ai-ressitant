@@ -6,10 +6,11 @@ from collections import defaultdict
 from functools import lru_cache
 from contextlib import contextmanager
 
+from .relation_validator import DIRECT, direct, classify, sentence
 from .graph_extract import TYPES, RANGES, compact, norm, uid, edge, TOKEN, LEXICON, entity
 
 LABELS = TYPES | {"Paper", "Author"}
-RELATIONS = set(RANGES) | {"CITES", "WRITTEN_BY"}
+RELATIONS = set(RANGES) | set(DIRECT) | {"CITES", "WRITTEN_BY"}
 
 
 @lru_cache(maxsize=2)
@@ -85,23 +86,34 @@ def replace(tx, p, edges, version):
     for item in edges:
         target, pred, props = item["target"], item["predicate"], item["props"]
         label, key = target["type"], target["id"]
+        if (props["paper_id"]!=p["paper_id"] or props["revision"]!=p["active_revision"]
+                or not props.get("evidence_text") or props.get("verification_status")!="SOURCE_MATCHED"):
+            raise ValueError("Invalid edge provenance")
         if label not in LABELS or pred not in RELATIONS:
             raise ValueError("Unsupported graph type")
         if label in TYPES:
             target = dict(target, entity_id=key, canonical_name=target["label"],
                           aliases_normalized=[norm(a) for a in target["aliases"]])
         nodes[label][key] = target
-        rels[pred][props["edge_id"]] = dict(target=key, props=dict(props, extraction_version=version))
+        source = item.get("source")
+        if source:
+            nodes[source["type"]][source["id"]] = dict(source,entity_id=source["id"],canonical_name=source["label"])
+        rels[pred][props["edge_id"]] = dict(source=source["id"] if source else p["paper_id"],
+            target=key, props=dict(props, extraction_version=version))
     for label, data in sorted(nodes.items()):
         tx.run(f"""UNWIND $rows AS row MERGE (n:Research {{id:row.id}})
                    SET n:{label}, n += row""", rows=list(data.values())).consume()
     tx.run("MATCH (:Research {id:$pid})-[r]->(:Research) WHERE r.paper_id=$pid DELETE r",
            pid=p["paper_id"]).consume()
+    tx.run("MATCH ()-[r:USES_METHOD|EXTENDS|SOLVES|USED_FOR]->() WHERE r.paper_id=$pid DELETE r",
+           pid=p["paper_id"]).consume()
     for pred, data in rels.items():
-        tx.run(f"""MATCH (p:Research {{id:$pid}})
-                   UNWIND $rows AS row MATCH (n:Research {{id:row.target}})
+        result = tx.run(f"""UNWIND $rows AS row MATCH (p:Research {{id:row.source}})
+                   MATCH (n:Research {{id:row.target}})
                    MERGE (p)-[r:{pred} {{edge_id:row.props.edge_id}}]->(n)
-                   SET r += row.props""", pid=p["paper_id"],rows=list(data.values())).consume()
+                   SET r += row.props RETURN count(r) AS written""", rows=list(data.values()))
+        if result.single()["written"] != len(data):
+            raise ValueError("Graph transaction missing edges")
 
 
 def remove_paper(paper_id, revision):
@@ -110,7 +122,7 @@ def remove_paper(paper_id, revision):
         inactive = conn.execute("SELECT status='INACTIVE' AS inactive FROM papers WHERE paper_id=%s",
                                 (paper_id,)).fetchone()
     with session() as s:
-        s.run("""MATCH (:Research {id:$pid})-[r]->(:Research)
+        s.run("""MATCH (:Research)-[r]->(:Research)
                  WHERE r.paper_id=$pid AND r.revision=$rev DELETE r""",
               pid=paper_id, rev=revision).consume()
         if inactive and inactive["inactive"]:
@@ -133,12 +145,34 @@ def _allowed(p, filters):
         f.get("year_to") is None or (p["year"] and p["year"]<=f["year_to"]))
 
 
+def semantic_ok(kind,source,target,props,ch):
+    content,quote=compact(ch["content"]),compact(props["evidence_text"])
+    start=content.find(quote)
+    if start<0 or not quote:
+        return False
+    if kind in DIRECT:
+        context,_,_=sentence(content,start,start+len(quote))
+        return (props.get("claim_status")=="ASSERTED" and direct(source,target,kind,ch["section_type"],context)
+                and direct(source,target,kind,ch["section_type"],quote))
+    if target["type"] not in RANGES[kind]:
+        return False
+    names=[target["label"],*target.get("aliases",[])]
+    for name in names:
+        for m in re.finditer(r"(?<![\w-])"+re.escape(name)+r"(?![\w-])",quote,re.I):
+            if kind=="MENTIONS":
+                return True
+            actual,state,_=classify(ch["section_type"],target["type"],content,start+m.start(),start+m.end())
+            if actual==kind and state==props.get("claim_status","ASSERTED"):
+                return True
+    return False
+
+
 def _checked(rows, connection=None):
     """Rehydrate quotes and revision links even if Neo4j cleanup was interrupted."""
     from . import db
     if not rows:
         return []
-    ids = {r["src"]["id"] for r in rows}
+    ids = {r["props"]["paper_id"] for r in rows}
     ids.update(r["dst"]["id"] for r in rows if r["dst"]["type"]=="Paper")
     chunks = [r["props"]["chunk_id"] for r in rows if r["props"].get("chunk_id")]
     from contextlib import nullcontext
@@ -156,19 +190,21 @@ def _checked(rows, connection=None):
     result = []
     for r in rows:
         a,b,props = r["src"],r["dst"],r["props"]
-        p = papers.get(a["id"])
+        p = papers.get(props["paper_id"])
         if not p or p["graph_status"] not in ("READY","PARTIAL") or props["revision"] != p["active_revision"]:
             continue
-        if props["paper_id"] != a["id"] or props.get("verification_status") != "SOURCE_MATCHED":
+        if ((r["kind"] not in DIRECT and props["paper_id"] != a["id"]) or props.get("source_status",props.get("verification_status")) != "SOURCE_MATCHED"):
             continue
         if b["type"]=="Paper" and b["id"] not in papers:
             continue
         quote = props["evidence_text"]
-        if r["kind"] in RANGES:
+        if r["kind"] in RANGES or r["kind"] in DIRECT:
             c = data.get(props.get("chunk_id"))
-            if (not c or c["paper_id"]!=a["id"] or c["revision"]!=props["revision"]
+            if (not c or c["paper_id"]!=props["paper_id"] or c["revision"]!=props["revision"]
                 or str(c["section_id"])!=props["section_id"] or not quote
                 or compact(quote) not in compact(c["content"])):
+                continue
+            if not semantic_ok(r["kind"],a,b,props,c):
                 continue
             props.update(page_start=c["page_start"],page_end=c["page_end"],
                          section_type=c.get("section_type"),content_type=c.get("content_type"))
@@ -189,8 +225,10 @@ def _checked(rows, connection=None):
                 continue
         else:
             continue
-        a.update(p)
-        a["label"] = p["title"]
+        props.update(paper_title=p["title"],year=p.get("year"),primary_topic=p.get("primary_topic"))
+        if a["type"]=="Paper":
+            a.update(p)
+            a["label"] = p["title"]
         if b["type"]=="Paper":
             b.update(papers[b["id"]])
             b["label"] = b["title"]
@@ -206,13 +244,13 @@ def _adjacent(ids, limit, kinds=None, direction="both"):
         rows = s.run(f"""UNWIND $ids AS id MATCH (n:Research {{id:id}}){path}(other:Research)
             WHERE type(r) IN $kinds
             RETURN properties(startNode(r)) AS src, properties(endNode(r)) AS dst,
-                   properties(r) AS props,type(r) AS kind LIMIT $cap""",
+                   properties(r) AS props,type(r) AS kind ORDER BY r.paper_id, r.edge_id""",
             ids=list(ids), kinds=list(kinds or RELATIONS), cap=limit).data()
     return _checked(rows)
 
 
 def _node(n):
-    return {k:n[k] for k in ("id","type","label")}
+    return {k:n[k] for k in ("id","type","label","in_corpus","aliases","alias_source") if k in n}
 
 
 def find_entity(name, types=None, limit=20):
@@ -224,7 +262,7 @@ def find_entity(name, types=None, limit=20):
         ids = [r["id"] for r in s.run("""MATCH (n:Research)
             WHERE n.type IN $types AND (n.normalized_name CONTAINS $q OR $q IN coalesce(n.aliases_normalized,[]))
             WITH n, CASE WHEN n.normalized_name=$q OR $q IN coalesce(n.aliases_normalized,[]) THEN 0 ELSE 1 END AS rank
-            RETURN n.id AS id ORDER BY rank, n.label LIMIT $cap""",
+            RETURN n.id AS id ORDER BY rank, n.label,n.id LIMIT $cap""",
             types=list(allowed), q=name, cap=limit*3)]
     # One valid adjacent edge is required; orphaned entities should not appear.
     found = {}
@@ -238,14 +276,16 @@ def entities(query,limit=20):
     return find_entity(query,limit=limit)
 
 
-def neighbors(node_id, depth=1, limit=50):
+def neighbors(node_id, depth=1, limit=50, kinds=None, filters=None):
     if not node_id.strip() or len(node_id)>512 or depth not in (1,2) or not 1<=limit<=100:
         raise ValueError("Invalid graph bounds")
     nodes, edges, frontier = {}, {}, {node_id}
     truncated = False
     for _ in range(depth):
         next_ids = set()
-        for row in _adjacent(frontier, 5*limit+1):
+        for row in _adjacent(frontier, 5*limit+1,kinds):
+            if filters and not _allowed(row["props"],filters):
+                continue
             a,b,props,kind = row["src"],row["dst"],row["props"],row["kind"]
             key = a["id"],b["id"],kind
             if key not in edges and (len(edges)>=limit or len(set(nodes)|set(key[:2]))>limit+1):
@@ -315,23 +355,5 @@ def find_papers_by_dataset(entity_id,filters=None,limit=20):
 
 
 def candidates(query,filters=None,limit=20):
-    if not 1<=limit<=100:
-        raise ValueError("Invalid limit")
-    terms = {LEXICON[norm(m.group())] for m in TOKEN.finditer(query)}
-    ids = [entity(kind,name)["id"] for kind,name in terms]
-    if not ids:
-        with session() as s:
-            records = s.run("""MATCH (n:Research) WHERE n.type IN $types
-                AND (' ' + $q + ' ') CONTAINS (' ' + n.normalized_name + ' ')
-                RETURN n.id AS id ORDER BY size(n.normalized_name) DESC LIMIT 8""",
-                q=norm(query).strip(" ?.!"), types=list(TYPES))
-            ids = [r["id"] for r in records]
-    relations = ["EVALUATED_ON","USES","PROPOSES","ADDRESSES"]
-    if re.search(r"\b(?:đề xuất|giới thiệu|propos(?:e|es|ed)|introduc(?:e|es|ed))\b", query,re.I):
-        relations = ["PROPOSES"]
-    elif re.search(r"\b(?:sử dụng|áp dụng|dùng|use[sd]?|employ(?:s|ed)?)\b", query,re.I):
-        relations = ["USES","EVALUATED_ON"]
-    elif re.search(r"\b(?:đánh giá trên|thử nghiệm trên|evaluated on|tested on)\b",query,re.I):
-        relations = ["EVALUATED_ON"]
-    result = _adjacent(ids,limit*15,relations,"incoming")
-    return _papers(result,filters,limit)
+    from .graph_query import parse, confirmed
+    return confirmed(parse(query),filters,limit)

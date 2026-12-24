@@ -139,3 +139,42 @@ def entities(query: Text, limit: Limit=20):
 @app.get("/api/graph/neighbors")
 def neighbors(node_id: Text, depth: Annotated[int, Query(ge=1,le=2)]=1, limit: Limit=50):
     return graph.neighbors(node_id,depth=depth,limit=limit)
+
+class Condition(Request):
+    predicate: Literal["USES","PROPOSES","EVALUATED_ON","ADDRESSES","BASELINE","MENTIONS"]
+    entity_id: Text
+
+
+class GraphSearch(Request):
+    query: Text
+    operator: Literal["AND","OR"]="AND"
+    conditions: list[Condition]=Field(default_factory=list,max_length=8)
+    limit: int=Field(10,ge=1,le=50)
+
+
+@app.post("/api/graph/search")
+def graph_search(req: GraphSearch):
+    from .graph_query import parse, confirmed
+    filters=search.validate(req.query,req.filters)
+    result=search.search("chunk",req.query,filters,req.limit,"hybrid")
+    hits=[]
+    plan=dict(operator=req.operator,conditions=[dict(predicate=c.predicate,entity_id=c.entity_id) for c in req.conditions])
+    if "neo4j" not in result["degraded_components"]:
+        try:
+            if not req.conditions:
+                plan=parse(req.query)
+            hits=confirmed(plan,filters,req.limit)
+        except ValueError:
+            raise
+        except Exception:
+            result.update(search.status(set(result["degraded_components"])|{"neo4j"}))
+    ids={h["paper_id"] for h in hits}
+    related=[]
+    for row in result.pop("results"):
+        if row["paper_id"] in ids:
+            continue
+        ids.add(row["paper_id"])
+        row["relation_status"]="VECTOR_RELATED" if "dense" in row["retrieval_sources"] else "KEYWORD_RELATED"
+        row.pop("content",None)
+        related.append(row)
+    return dict(result,plan=plan,confirmed=hits,related=related)

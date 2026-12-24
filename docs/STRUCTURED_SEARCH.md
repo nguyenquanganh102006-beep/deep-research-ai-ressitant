@@ -15,6 +15,18 @@ Trong tab **Nghiên cứu**, tìm tên tác giả hoặc tiêu đề bài, mở 
 
 **Hỏi PDF** và **Kho tài liệu** giữ nguyên đường truy xuất trước đây. PDF cá nhân chỉ được đưa vào kho nghiên cứu khi người dùng chủ động thêm tại **Nghiên cứu → Tìm bài**. Để quay lại giao diện cũ, đặt `RETRIEVAL_MODE=legacy`, bỏ cờ `--structured` và khởi động lại. Biến môi trường của tiến trình được ưu tiên hơn tệp `.env`.
 
+## Tìm quan hệ nghiên cứu
+
+Trong **Nghiên cứu → Tìm quan hệ**, nhập `Which papers use BERT AND are evaluated on SQuAD?` hoặc chọn từng thực thể, vị từ và phép kết hợp AND/OR. Với tên viết tắt có nhiều nghĩa, chọn đúng thực thể trong danh sách. Kết quả có bằng chứng được tách khỏi các bài gần nghĩa hoặc trùng từ khóa. Chọn **Mở mục gốc** để kiểm tra. Trong **Đồ thị**, dùng bộ lọc năm, chủ đề và loại quan hệ để giới hạn một hoặc hai bước.
+
+Gửi POST tới `/api/graph/search` với nội dung sau để xem hai nhóm kết quả.
+
+```json
+{"query":"Which papers are evaluated on KITTI?", "filters":{"year_from":2018}}
+```
+
+Có thể truyền `conditions` gồm các cặp `predicate`, `entity_id` từ `/api/graph/entities` và `operator` là AND hoặc OR. Khi đó `query` dùng tìm các đoạn liên quan. Một truy vấn tự nhiên chỉ dùng một phép kết hợp. Để hỏi trực tiếp, POST tới `/api/chat` với `mode` là `graph`. Xem [quy trình sao lưu, triển khai và phục hồi](STRUCTURED_SEARCH_KG_IMPROVEMENT_REPORT.md).
+
 ## Đối chiếu với V7 trước khi chuyển đổi
 
 | Nguồn và chức năng ban đầu | Thành phần bổ sung |
@@ -90,9 +102,9 @@ Trong tìm kiếm, `mode` nhận hybrid, keyword hoặc dense. Trong chat, `mode
 
 Chạy `python -m unittest discover -s tests`. Đặt `STRUCTURED_TEST_POSTGRES=1` và `DR_GRAPH_INTEGRATION=1` để kiểm tra trên schema riêng và giao dịch Neo4j có rollback. Đặt thêm `DR_TEST_LIFECYCLE=1` sau khi dịch vụ sẵn sàng để kiểm tra tải PDF, cập nhật, ngừng phục vụ trên schema và collection tạm. Các kiểm tra này cần có sẵn E5, PDF và các thư viện trên.
 
-## Nghiệm thu trên Corpus C ngày 24/12/2026
+## Mốc nghiệm thu ban đầu trên Corpus C ngày 24/12/2026
 
-[Chi tiết kết quả kiểm tra](structured_results.json) gồm số liệu của 350 kiểm thử, đối chiếu vị trí đoạn, kiểm kê vector và kiểm tra các quan hệ trên đồ thị.
+Mốc ban đầu có 350 kiểm thử. Xem [báo cáo cải tiến](STRUCTURED_SEARCH_KG_IMPROVEMENT_REPORT.md) và [kết quả hiện tại](structured_results.json) để đối chiếu hai lần kiểm kê.
 
 | Giai đoạn | Kiểm tra chức năng | Kết quả |
 |---|---|---|

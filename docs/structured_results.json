@@ -1,14 +1,9 @@
 {
-  "checked_at": "2026-12-24T11:24:31+07:00",
+  "checked_at": "2026-12-24T11:49:52+07:00",
   "tests": {
-    "run": 350,
+    "run": 360,
     "skipped": 0,
     "failed": 0
-  },
-  "locator_check": {
-    "papers": 2000,
-    "chunks": 169616,
-    "errors": 0
   },
   "index": [
     {
@@ -66,39 +61,122 @@
   ],
   "graph": {
     "nodes": {
-      "Author": 7895,
+      "Author": 7896,
       "Concept": 22,
-      "Method": 491,
+      "Method": 550,
       "Paper": 2000,
-      "Model": 139,
-      "Task": 19,
-      "Dataset": 18
+      "Model": 267,
+      "Task": 31,
+      "Dataset": 39
     },
     "edges": {
+      "MENTIONS": 8281,
       "WRITTEN_BY": 7895,
-      "MENTIONS": 8009,
-      "USES": 186,
-      "PROPOSES": 622,
-      "EVALUATED_ON": 10,
-      "CITES": 32,
+      "USES": 142,
+      "PROPOSES": 532,
+      "USES_METHOD": 2,
+      "CITES": 39,
+      "EVALUATED_ON": 25,
+      "BASELINE": 4,
       "ADDRESSES": 2
     }
+  },
+  "active_nodes": {
+    "Author": 7895,
+    "Concept": 22,
+    "Method": 478,
+    "Paper": 2000,
+    "Model": 223,
+    "Task": 31,
+    "Dataset": 38
   },
   "graph_audit": {
     "active_indexed": 2000,
     "missing_paper_nodes": [],
+    "claim_status": {
+      "ASSERTED": 8637,
+      "ATTRIBUTED": 2215,
+      "UNCERTAIN": 5237,
+      "HYPOTHETICAL": 312,
+      "NEGATED": 506,
+      "BASELINE": 15
+    },
+    "source_types": {
+      "metadata": 7895,
+      "rule_extraction": 8981,
+      "reference": 39,
+      "llm_extraction": 7
+    },
+    "extraction": {
+      "LLM_COMPLETED": 3,
+      "LLM_PENDING": 1997,
+      "RULES_COMPLETED": 2000,
+      "LLM_PARTIAL": 0,
+      "LLM_FAILED": 0
+    },
     "graph_status": [
       {
         "graph_status": "READY",
-        "graph_version": "kg5:qwen3.5:4b:1",
-        "n": 1
+        "graph_version": "kg7:qwen3.5:4b:1",
+        "n": 3
       },
       {
         "graph_status": "READY",
-        "graph_version": "kg5:rules",
-        "n": 1999
+        "graph_version": "kg7:rules",
+        "n": 1997
       }
     ],
+    "citations": [
+      {
+        "resolution_status": "EXTERNAL",
+        "n": 10124
+      },
+      {
+        "resolution_status": "RESOLVED",
+        "n": 39
+      },
+      {
+        "resolution_status": "UNRESOLVED",
+        "n": 61867
+      }
+    ],
+    "valid_edges": {
+      "WRITTEN_BY": 7895,
+      "MENTIONS": 8281,
+      "USES": 142,
+      "PROPOSES": 532,
+      "BASELINE": 4,
+      "EVALUATED_ON": 25,
+      "CITES": 39,
+      "ADDRESSES": 2,
+      "USES_METHOD": 2
+    },
+    "missing_citation_edges": 0,
+    "invalid_stored_edges": 0,
+    "invalid_sample": []
+  },
+  "before": {
+    "commit": "27837f1",
+    "graph": {
+      "nodes": {
+        "Author": 7895,
+        "Concept": 22,
+        "Method": 491,
+        "Paper": 2000,
+        "Model": 139,
+        "Task": 19,
+        "Dataset": 18
+      },
+      "edges": {
+        "WRITTEN_BY": 7895,
+        "MENTIONS": 8009,
+        "USES": 186,
+        "PROPOSES": 622,
+        "EVALUATED_ON": 10,
+        "CITES": 32,
+        "ADDRESSES": 2
+      }
+    },
     "citations": [
       {
         "resolution_status": "EXTERNAL",
@@ -112,18 +190,73 @@
         "resolution_status": "UNRESOLVED",
         "n": 61864
       }
+    ]
+  },
+  "example_queries": {
+    "Which papers use BERT AND are evaluated on SQuAD?": [],
+    "Which papers use BERT OR are evaluated on SQuAD?": [
+      {
+        "id": "arxiv:2001.11458",
+        "relations": [
+          {
+            "predicate": "USES",
+            "entity": "BERT",
+            "page": 4
+          }
+        ]
+      },
+      {
+        "id": "arxiv:2002.06823",
+        "relations": [
+          {
+            "predicate": "USES",
+            "entity": "BERT",
+            "page": 6
+          }
+        ]
+      },
+      {
+        "id": "arxiv:2003.11644",
+        "relations": [
+          {
+            "predicate": "USES",
+            "entity": "BERT",
+            "page": 5
+          }
+        ]
+      },
+      {
+        "id": "arxiv:2004.00881",
+        "relations": [
+          {
+            "predicate": "USES",
+            "entity": "BERT",
+            "page": 5
+          }
+        ]
+      },
+      {
+        "id": "arxiv:2008.13544",
+        "relations": [
+          {
+            "predicate": "USES",
+            "entity": "BERT",
+            "page": 2
+          }
+        ]
+      }
     ],
-    "valid_edges": {
-      "WRITTEN_BY": 7895,
-      "MENTIONS": 8009,
-      "USES": 186,
-      "PROPOSES": 622,
-      "EVALUATED_ON": 10,
-      "CITES": 32,
-      "ADDRESSES": 2
-    },
-    "missing_citation_edges": 0,
-    "invalid_stored_edges": 0,
-    "invalid_sample": []
+    "Which papers are evaluated on KITTI?": [
+      {
+        "id": "arxiv:1906.06310",
+        "relations": [
+          {
+            "predicate": "EVALUATED_ON",
+            "entity": "KITTI",
+            "page": 7
+          }
+        ]
+      }
+    ]
   }
 }

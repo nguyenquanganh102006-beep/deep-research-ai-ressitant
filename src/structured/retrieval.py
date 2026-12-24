@@ -47,7 +47,7 @@ def build_plan(query, mode="auto"):
     if mode == "auto":
         if re.search(r"liên quan (?:tới|đến|với)|related papers|cites?|trích dẫn bài", q):
             mode = "related"
-        elif re.search(r"(?:bài|paper|nghiên cứu|study|studies).{0,48}(?:sử dụng|dùng|đề xuất|giới thiệu|áp dụng|đánh giá trên|thử nghiệm trên|use[sd]?|propos(?:e|es|ed)|evaluated on|tested on)", q):
+        elif re.search(r"(?:bài|paper|nghiên cứu|study|studies).{0,48}(?:sử dụng|dùng|đề xuất|giới thiệu|áp dụng|đánh giá trên|thử nghiệm trên|use[sd]?|address(?:es)?|mention(?:s)?|đề cập|giải quyết|baseline|propos(?:e|es|ed)|evaluated on|tested on)", q):
             mode = "graph"
         elif re.search(r"\b(?:section|phần|mục)\b", q) and not content:
             mode = "section"
@@ -82,6 +82,11 @@ def _graph_hits(query, filters, plan, parents, degraded):
 
 def retrieve(conn, query, filters, plan, degraded, compare=False):
     cache, branches = {}, {}
+    seed = None
+    claims = {}
+    if plan.intent=="RELATED" and len(filters.get("paper_ids",[]))==1 and not filters.get("section_ids"):
+        seed=filters["paper_ids"][0]
+        filters={k:v for k,v in filters.items() if k!="paper_ids"}
     def run(level="chunk", scope=filters, limit=30):
         if scope is None:
             return []
@@ -98,7 +103,8 @@ def retrieve(conn, query, filters, plan, degraded, compare=False):
         for i, paper in enumerate(filters["paper_ids"]):
             branches[f"scope-{i}"] = run(scope={**filters, "paper_ids": [paper]}, limit=5)
     if search.graph_available(degraded) and plan.use_graph:
-        papers = _graph_hits(query, filters, plan, parents, degraded)
+        papers = _graph_hits(query, filters, plan, [{"paper_id":seed}] if seed else parents, degraded)
+        claims = {p["paper_id"]:p["matched_relations"] for p in papers if p.get("matched_relations")}
         if papers:
             scope = _restrict(filters, "paper_ids", [p["paper_id"] for p in papers])
             branches["graph"] = run(scope=scope)
@@ -126,7 +132,16 @@ def retrieve(conn, query, filters, plan, degraded, compare=False):
             hit["score"] *= 1.35
         if hit["section_type"] in plan.section_hints:
             hit["score"] *= 1.15
-    return sorted(hits, key=lambda h: -h["score"])
+        relations=claims.get(hit["paper_id"],[])
+        own=[r for r in relations if r["chunk_id"]==hit["chunk_id"]]
+        if own and all((r["chunk_id"],r["revision"]) in records for r in relations):
+            hit.update(relation_status="GRAPH_CONFIRMED",matched_relations=relations,
+                       evidence_text=" ".join(r["evidence_text"] for r in own))
+        else:
+            hit.update(relation_status="VECTOR_RELATED" if "dense" in hit["retrieval_sources"]
+                       else "KEYWORD_RELATED",matched_relations=[])
+    return sorted((h for h in hits if h["paper_id"]!=seed),
+                  key=lambda h:(not h["matched_relations"],-h["score"],h["chunk_id"]))
 
 
 @lru_cache(maxsize=2)
@@ -269,12 +284,58 @@ def chat(question, filters=None, mode="auto", *, history=None, model_name=None):
         pdf = _single_pdf(conn, filters, sources)
     response = dict(intent=plan.intent, answer_method=style or "lookup", model_name=model,
                     sources=[], citations=[], **search.status(degraded))
+    if plan.intent=="GRAPH":
+        return graph_answer(query,sources,response,model,hints)
+    if plan.intent=="RELATED":
+        pdf=None
     if not sources:
         return dict(response, answer="Chưa tìm thấy đủ bằng chứng trong phạm vi đã chọn.")
     if style == "compare" and set(filters.get("paper_ids", [])) - {s["paper_id"] for s in sources}:
         return dict(response, answer="Chưa đủ bằng chứng cho từng bài được chọn để so sánh.", sources=sources)
     response.update(generate(query, sources, style, hints, model, pdf))
     log.info("Structured retrieval intent=%s evidence=%d degraded=%s", plan.intent, len(sources), sorted(degraded))
+    return response
+
+
+def graph_answer(query,sources,response,model,hints):
+    present={s["chunk_id"] for s in sources}
+    confirmed=[s for s in sources if s["matched_relations"] and
+               all(r["chunk_id"] in present for r in s["matched_relations"])]
+    related=[s for s in sources if not s["matched_relations"]]
+    response.update(sources=related,citation_unit="source",answer_method="graph")
+    if not confirmed:
+        message="Chưa tìm thấy bài đáp ứng đầy đủ các quan hệ trong đồ thị."
+        if "neo4j" in response["degraded_components"]:
+            message="Đồ thị đang mất kết nối nên chưa thể xác nhận quan hệ."
+        if related:
+            message+=" Các đoạn bên dưới chỉ liên quan về nội dung."
+        return dict(response,answer=message)
+    # Only confirmed quotations enter generation. The evidence list remains available on LLM failure.
+    prepared=[]
+    for i,s in enumerate(confirmed,1):
+        s["source_id"]=f"S{i}"
+        s["cited"]=True
+        labels=", ".join(r["predicate"]+" "+r["entity"] for r in s["matched_relations"]
+                         if r["chunk_id"]==s["chunk_id"])
+        prepared.append(dict(s,content=f'GRAPH_CONFIRMED {s["paper_id"]} {labels}\n{s["evidence_text"]}'))
+    for i,s in enumerate(related,len(confirmed)+1):
+        s["source_id"]=f"S{i}"
+    lines=[]
+    for pid in dict.fromkeys(s["paper_id"] for s in confirmed):
+        group=[s for s in confirmed if s["paper_id"]==pid]
+        refs=" ".join("["+s["source_id"]+"]" for s in group)
+        labels=", ".join(r["predicate"]+" "+r["entity"] for r in group[0]["matched_relations"])
+        lines.append(f'- **{group[0]["paper_title"]}** · {labels} {refs}')
+    instruction="Chỉ giải thích các quan hệ GRAPH_CONFIRMED có trích dẫn. Đồ thị chưa bao phủ mọi bài. "
+    try:
+        result=generate(instruction+query,prepared,"overview",hints,model)
+        if result["citations"]:
+            lines.extend(["",result["answer"]])
+    except Exception as exc:
+        log.warning("Graph explanation unavailable (%s)",type(exc).__name__)
+        response["warnings"].append("Chưa thể tạo diễn giải. Đang hiển thị các quan hệ đã xác nhận.")
+    response.update(answer="\n".join(lines),sources=confirmed+related,
+                    citations=[s["source_id"] for s in confirmed])
     return response
 
 

@@ -36,7 +36,16 @@ def collect(conn, paper, resolver, catalog, llm):
             edges.extend(extract_llm(paper, chunks))
         except Exception as exc:
             error = "LLM: " + type(exc).__name__
-    return refs, edges, error
+    by_id={str(ch["chunk_id"]):ch for ch in chunks}
+    checked=[]
+    for item in edges:
+        props=item["props"]
+        if props.get("chunk_id"):
+            ch=by_id[props["chunk_id"]]
+            if not graph.semantic_ok(item["predicate"],item.get("source"),item["target"],props,ch):
+                continue
+        checked.append(item)
+    return refs,checked,error
 
 
 def store(conn, session, paper, refs, edges, ver, error):
@@ -55,6 +64,11 @@ def store(conn, session, paper, refs, edges, ver, error):
             [dict(ref,source_locator=Jsonb(ref["source_locator"])) for ref in refs])
     session.execute_write(graph.replace, paper, edges, ver)
     status = "PARTIAL" if error else "READY"
+    db.job(conn,pid,rev,"RULES","RULES_COMPLETED")
+    llm_status = "LLM_PENDING" if ver.endswith(":rules") else "LLM_COMPLETED"
+    if error:
+        llm_status = "LLM_PARTIAL" if any(e["props"]["source_type"]=="llm_extraction" for e in edges) else "LLM_FAILED"
+    db.job(conn,pid,rev,"LLM",llm_status,error)
     conn.execute("UPDATE papers SET graph_status=%s,graph_version=%s WHERE paper_id=%s", (status,ver,pid))
     db.job(conn,pid,rev,"GRAPH_INDEX",status,error)
     db.job(conn,pid,rev,"CITATIONS","READY" if refs else "NO_REFERENCES_PARSED")
@@ -74,7 +88,7 @@ def changed_references(conn,session,resolver):
             pid = row["source_paper_id"]
             if pid in changed:
                 continue
-            _,_,target,status = resolver.resolve(compact(row["reference_text"]))
+            _,_,target,status = resolver.resolve(row["reference_text"])
             if target==pid:
                 target,status = None,"UNRESOLVED"
             if (target!=row["target_paper_id"] or status!=row["resolution_status"]
@@ -100,6 +114,9 @@ def build(limit=None, llm=False, rebuild=False, paper_id=None, refresh_citations
                      (p["graph_version"]!=ver and (llm or not (p["graph_version"] or "").startswith(ver.split(":")[0]+":"))))][:limit]
         print(json.dumps(dict(selected=len(selected),active=len(rows),version=ver)), flush=True)
         for i, p in enumerate(selected,1):
+            if (db_path:=os.getenv("KG_PAUSE_FILE")) and os.path.isfile(db_path):
+                print("Paused between papers",flush=True)
+                break
             pid, rev = p["paper_id"], p["active_revision"]
             last_error = None
             retries = max(0,min(3,int(os.getenv("INGEST_MAX_RETRIES","1"))))
@@ -124,6 +141,9 @@ def build(limit=None, llm=False, rebuild=False, paper_id=None, refresh_citations
                         WHERE paper_id=%s AND active_revision=%s""", (pid,rev))
                     db.job(conn,pid,rev,"GRAPH_INDEX","FAILED",last_error)
                     conn.commit()
+                    if llm:
+                        db.job(conn,pid,rev,"LLM","LLM_FAILED",last_error)
+                        conn.commit()
                     counts["FAILED"] += 1
             if i%25==0 or last_error or i==len(selected):
                 print(json.dumps(dict(done=i, paper_id=pid, error=last_error, counts=counts)),flush=True)

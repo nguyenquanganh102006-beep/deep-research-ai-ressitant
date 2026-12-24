@@ -121,6 +121,71 @@ def lookup(view):
                     read_section(sid)
 
 
+TOPICS = {"ai_ml":"AI và học máy","computer_vision":"Thị giác máy tính",
+          "math_stats":"Toán và thống kê","nlp_llm":"Ngôn ngữ và mô hình ngôn ngữ",
+          "systems_algorithms":"Hệ thống và thuật toán","information_retrieval":"Tìm kiếm thông tin"}
+
+
+def graph_filters(prefix):
+    a,b,c=st.columns(3)
+    start=a.number_input("Từ năm",1000,9999,value=None,key=prefix+"from")
+    end=b.number_input("Đến năm",1000,9999,value=None,key=prefix+"to")
+    topic=c.selectbox("Chủ đề",list(TOPICS),index=None,format_func=TOPICS.get,
+                      placeholder="Mọi chủ đề",key=prefix+"topic")
+    return search.validate("graph",dict(year_from=start,year_to=end,primary_topic=topic))
+
+
+def graph_search():
+    st.caption("Ví dụ · Which papers use BERT AND are evaluated on SQuAD?")
+    structured=st.checkbox("Chọn từng quan hệ và thực thể")
+    conditions=[]
+    terms=[]
+    operator="AND"
+    if structured:
+        operator=st.radio("Kết hợp điều kiện",["AND","OR"],horizontal=True)
+        count=st.number_input("Số điều kiện",1,5,2)
+        for i in range(count):
+            a,b,c=st.columns(3)
+            pred=a.selectbox("Quan hệ",sorted(graph.RANGES),key=f"pred{i}")
+            name=b.text_input("Tên hoặc bí danh",key=f"term{i}")
+            nodes=graph.find_entity(name.strip(),graph.RANGES[pred]) if name.strip() else []
+            labels={n["id"]:n["type"]+" · "+n["label"]+" · "+n["id"][:6] for n in nodes}
+            key=c.selectbox("Thực thể",list(labels),format_func=labels.get,key=f"node{i}")
+            if key:
+                conditions.append(api.Condition(predicate=pred,entity_id=key))
+                terms.append(next(n["label"] for n in nodes if n["id"]==key))
+        query=" ".join(terms) if len(conditions)==count else ""
+    else:
+        query=st.text_input("Tìm theo quan hệ",placeholder="Những bài nào đánh giá trên KITTI?")
+    filters=graph_filters("relations")
+    if not query.strip():
+        return
+    req=api.GraphSearch(query=query,operator=operator,conditions=conditions,filters=filters)
+    if st.button("Tìm bài theo quan hệ",type="primary"):
+        with st.spinner("Đang kiểm tra bằng chứng…"):
+            st.session_state.kg_result=(req.model_dump(),api.graph_search(req))
+    saved=st.session_state.get("kg_result")
+    if not saved or saved[0]!=req.model_dump():
+        return
+    data=saved[1]
+    for warning in data["warnings"]:
+        st.caption(warning)
+    st.markdown("**Đã xác nhận theo đồ thị**")
+    if not data["confirmed"]:
+        st.caption("Chưa xác nhận được bài đáp ứng các điều kiện đã chọn.")
+    for i,item in enumerate(data["confirmed"]):
+        paper_button(item["paper_id"],f"confirmed{i}",item["title"])
+        for j,rel in enumerate(item["matched_relations"]):
+            with st.expander(rel["predicate"]+" · "+rel["entity"]):
+                st.text(rel["evidence_text"])
+                st.button("Mở mục gốc",key=f"rel{i}-{j}",on_click=open_source,
+                          args=(item["paper_id"],rel["section_id"]))
+    st.markdown("**Liên quan về nội dung · chưa xác nhận quan hệ**")
+    for i,item in enumerate(data["related"]):
+        paper_button(item["paper_id"],f"related-hit{i}",item["paper_title"])
+        st.caption("Gần nghĩa" if item["relation_status"]=="VECTOR_RELATED" else "Trùng từ khóa")
+
+
 def explorer(pid):
     query = st.text_input("Tìm thực thể",placeholder="BERT, ImageNet…")
     nodes = graph.entities(query.strip()) if query.strip() else []
@@ -132,7 +197,9 @@ def explorer(pid):
         return
     root = st.selectbox("Điểm bắt đầu", list(options),format_func=options.get)
     hops = st.radio("Số bước", [1,2], horizontal=True)
-    data = graph.neighbors(root,depth=hops,limit=30)
+    kinds=st.multiselect("Loại quan hệ",sorted(graph.RELATIONS))
+    filters=graph_filters("explore")
+    data = graph.neighbors(root,depth=hops,limit=30,kinds=kinds,filters=filters)
     labels = {n["id"]: n["type"]+" · "+n["label"] for n in data["nodes"]}
     if data["truncated"]:
         st.caption("Chỉ hiển thị một phần đồ thị. Chọn nút khác để mở rộng.")
@@ -143,14 +210,15 @@ def explorer(pid):
         chosen = st.selectbox("Nút liên kết",[n for n in labels if n != root],
                               format_func=labels.get,index=None,placeholder="Chọn nút để xem các liên kết")
         if chosen:
-            data = graph.neighbors(chosen,depth=hops,limit=30)
+            data = graph.neighbors(chosen,depth=hops,limit=30,kinds=kinds,filters=filters)
             labels = {n["id"]: n["type"]+" · "+n["label"] for n in data["nodes"]}
             if data["truncated"]:
                 st.caption("Đã giới hạn số liên kết hiển thị.")
     q = json.dumps
     dot = ['digraph { rankdir=LR; node [shape=box style=rounded];']
     for n in data["nodes"]:
-        color = "#00776e" if n["type"]=="Paper" else "#486990"
+        color = {"Paper":"#00776e","Model":"#415ac4","Dataset":"#a56408","Task":"#a33675",
+                 "Author":"#445069","Method":"#7348b5","Concept":"#43832a"}[n["type"]]
         dot.append(f'{q(n["id"])} [label={q(labels[n["id"]][:44],ensure_ascii=False)} color="{color}"];')
     for e in data["edges"]:
         dot.append(f'{q(e["source"])} -> {q(e["target"])} [label={q(e["type"])}];')
@@ -158,6 +226,7 @@ def explorer(pid):
     for i,e in enumerate(data["edges"]):
         with st.expander(f'{labels[e["source"]]} → {e["type"]} → {labels[e["target"]]}'):
             for ev in e["evidence"]:
+                st.caption(ev.get("paper_title","")+" · "+ev.get("claim_status",""))
                 st.text(ev.get("text") or ev.get("paper_id",""))
                 if ev.get("page_start"):
                     st.caption(f'Trang {ev["page_start"]}')
@@ -181,6 +250,8 @@ def response(result, key):
         page = f' · Trang {ev["page_start"]}' if ev.get("page_start") else ""
         kind = "Trích dẫn" if ev.get("cited") else "Đoạn tìm được"
         with st.expander(f'{kind} {ev["source_id"]} · {ev["paper_title"]}{page}'):
+            if result.get("answer_method")=="graph":
+                st.caption("Đã xác nhận" if ev.get("relation_status")=="GRAPH_CONFIRMED" else "Chỉ liên quan")
             st.caption(ev.get("heading_path",""))
             st.text(ev["content"])
             if ev.get("section_id"):
@@ -237,13 +308,15 @@ def workspace(open_thread,model_name):
     st.subheader("Khám phá nghiên cứu")
     ss = st.session_state
     pid,sid = json.loads(ss.get("research_scope",scope_of()).split(":",1)[1])
-    views = ["Tìm bài","Tìm nội dung","Đồ thị","Hỏi đáp"]
+    views = ["Tìm bài","Tìm nội dung","Đồ thị","Tìm quan hệ","Hỏi đáp"]
     if pid:
         views.append("Chi tiết")
     view = st.radio("Công cụ",views,key="research_view",horizontal=True,label_visibility="collapsed")
     try:
         if view=="Chi tiết":
             detail(pid)
+        elif view=="Tìm quan hệ":
+            graph_search()
         elif view=="Đồ thị":
             explorer(pid)
         elif view=="Hỏi đáp":
