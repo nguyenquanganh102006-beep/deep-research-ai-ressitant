@@ -1,0 +1,186 @@
+{
+  "commit": "f8e51f8d4e5d85ed26b0aa32aa99e18a9b96a69a",
+  "date": "2026-12-26",
+  "before": {
+    "stats": {
+      "nodes": {
+        "Author": 7896,
+        "Concept": 20382,
+        "Method": 31094,
+        "Paper": 2000,
+        "Model": 12601,
+        "Task": 6669,
+        "Dataset": 9498
+      },
+      "edges": {
+        "WRITTEN_BY": 7895,
+        "MENTIONS": 111905,
+        "USES": 871,
+        "PROPOSES": 1238,
+        "BASELINE": 27,
+        "ADDRESSES": 13,
+        "USES_METHOD": 2,
+        "EVALUATED_ON": 151,
+        "CITES": 39
+      }
+    },
+    "states": {
+      "PARTIAL": 12,
+      "READY": 1988,
+      "FAILED": 0
+    },
+    "semantic": {
+      "METADATA": 7934,
+      "MENTION_ONLY": 111468,
+      "SUPPORTED": 2277,
+      "NEEDS_REVIEW": 462,
+      "STALE_REVISION": 0,
+      "MISSING_SOURCE": 0
+    },
+    "source_types": {
+      "metadata": 7895,
+      "rule_extraction": 9053,
+      "llm_extraction": 105154,
+      "reference": 39
+    },
+    "canonical_mappings": 65,
+    "citations": {
+      "UNRESOLVED": 61867,
+      "EXTERNAL": 10124,
+      "RESOLVED": 39
+    },
+    "missing_cites": 0,
+    "nodes": 90140,
+    "edges": 122141,
+    "citation_link_fraction": 0.0005414410662224074
+  },
+  "after": {
+    "stats": {
+      "nodes": {
+        "Author": 7896,
+        "Concept": 20382,
+        "Method": 31094,
+        "Paper": 2000,
+        "Model": 12601,
+        "Task": 6669,
+        "Dataset": 9498
+      },
+      "edges": {
+        "WRITTEN_BY": 7895,
+        "MENTIONS": 111905,
+        "USES": 936,
+        "PROPOSES": 1238,
+        "BASELINE": 27,
+        "ADDRESSES": 13,
+        "USES_METHOD": 2,
+        "EVALUATED_ON": 153,
+        "CITES": 44
+      }
+    },
+    "states": {
+      "PARTIAL": 12,
+      "READY": 1988,
+      "FAILED": 0
+    },
+    "semantic": {
+      "METADATA": 7939,
+      "MENTION_ONLY": 111416,
+      "SUPPORTED": 2342,
+      "NEEDS_REVIEW": 516,
+      "STALE_REVISION": 0,
+      "MISSING_SOURCE": 0
+    },
+    "source_types": {
+      "metadata": 7895,
+      "rule_extraction": 9120,
+      "llm_extraction": 105154,
+      "reference": 44
+    },
+    "canonical_mappings": 65,
+    "citations": {
+      "UNRESOLVED": 61863,
+      "EXTERNAL": 10123,
+      "RESOLVED": 44
+    },
+    "missing_cites": 0,
+    "nodes": 90140,
+    "edges": 122213,
+    "citation_link_fraction": 0.0006108565875329724
+  },
+  "added": {
+    "USES": 65,
+    "EVALUATED_ON": 2,
+    "CITES": 5
+  },
+  "cache_hits": 2000,
+  "backup_sha256": "d9e9ac22e5700bea55ddfea63d05a4b9779ed0819addbd1d5095b8899dbdcc3d",
+  "run": "offline-refine-1-d9e9ac22e5700bea",
+  "proposed": 76,
+  "excluded": 4,
+  "repeat_additions": 0,
+  "normalized_aliases": 65,
+  "physical_merges": 0,
+  "review_policy": "exclude at read time",
+  "downgraded_in_storage": 0,
+  "tests": {
+    "passed": 111,
+    "failed": 0,
+    "skipped": 6
+  },
+  "queries_before_after": {
+    "USES BERT": [
+      5,
+      8
+    ],
+    "USES Adam": [
+      17,
+      60
+    ],
+    "USES CNN": [
+      7,
+      10
+    ],
+    "EVALUATED_ON KITTI": [
+      2,
+      3
+    ],
+    "EVALUATED_ON CIFAR10": [
+      14,
+      14
+    ]
+  },
+  "queries_after": {
+    "BERT AND Adam": 3,
+    "BERT OR Adam": 65
+  },
+  "review_pairs_found": 25,
+  "review_pairs_total": 25,
+  "manual_precision": null,
+  "sample": {
+    "seed": 20261226,
+    "counts": {
+      "WRITTEN_BY": 12,
+      "MENTIONS": 12,
+      "USES": 12,
+      "PROPOSES": 12,
+      "BASELINE": 12,
+      "EVALUATED_ON": 12,
+      "CITES": 12,
+      "ADDRESSES": 12,
+      "USES_METHOD": 2
+    },
+    "path": "data/structured/after-sample.json"
+  },
+  "limitations": [
+    "Rule-based type and relation checks only",
+    "Incomplete reference linking and experimental metadata",
+    "No live generation or manual precision measurement",
+    "Audit rules tightened after initial snapshot"
+  ],
+  "commands": [
+    "python -m scripts.refine_knowledge_graph --dry-run",
+    "python -m scripts.refine_knowledge_graph --apply",
+    "python -m scripts.refine_knowledge_graph --audit",
+    "python -m scripts.refine_knowledge_graph --rollback"
+  ]
+}
