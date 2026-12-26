@@ -53,8 +53,24 @@ class Improvements(unittest.TestCase):
             edges=ge.rules(P,[dict(C,content=text)])
             self.assertEqual(any(e["predicate"]=="USES_METHOD" for e in edges),ok)
 
+    def test_shared_node_typography_keeps_exact_quote(self):
+        for name,text in [('“Big Data”','BIG DATA'),('Dataset D','dataset _𝐷_'),
+                          ("Cohen's 𝜅","Cohen’s _κ_"),('ℓ2 regularization','L2 regularization')]:
+            target = ge.entity('Concept',name)
+            props = dict(source_type='llm_extraction',evidence_text=text)
+            self.assertTrue(graph.semantic_ok('MENTIONS',{},target,props,dict(C,content=text)))
+            self.assertFalse(graph.semantic_ok('MENTIONS',{},target,props,dict(C,content='Other')))
+            self.assertFalse(graph.semantic_ok('MENTIONS',{},target,dict(props,evidence_text='Other'),
+                                               dict(C,content='Other')))
+
     def test_boolean(self):
         names={}
+        for alias,label in [("use","Universal Sentence Encoder"),("on","On")]:
+            node=ge.entity("Model",label)
+            names[alias]={node["id"]:node}
+        self.assertFalse(q.parse_terms("Which papers are evaluated on KITTI?", names)["conditions"])
+        self.assertEqual(q.parse_terms("Which papers use USE?", names)["conditions"][0]["entity_name"],
+                         "Universal Sentence Encoder")
         edges=[]
         for name,kind,pred,pids in [("BERT","Model","USES","ab"),("SQuAD","Dataset","EVALUATED_ON","bc")]:
             n=ge.entity(kind,name)

@@ -1,5 +1,15 @@
 # Hoàn thiện tìm kiếm quan hệ trong DeepResearch
 
+## Kết quả kiểm tra ngày 26/12/2026
+
+Kho tìm kiếm có 2.000 bài. Qwen đã hoàn tất trích xuất bổ sung cho 1.557 bài và dừng theo phạm vi đã chọn. Đồ thị có 1.988 bài ở trạng thái sẵn sàng và 12 bài chỉ có một phần kết quả. Khi truy vấn, hệ thống đối chiếu bằng chứng với phiên bản tài liệu đang dùng.
+
+Sau khi chuẩn hóa cách viết tên thực thể, cả 122.123 quan hệ đều qua kiểm tra nguồn tự động. Đồ thị có đủ 39 liên kết trích dẫn đã xác định được bài đích. Các kiểm tra này chưa đánh giá độ chính xác ngữ nghĩa của từng quan hệ.
+
+Đã kiểm tra cả chín tổ hợp tìm kiếm theo bài, mục và đoạn với từ khóa, vector và tìm kiếm kết hợp. Sau khi sửa lỗi nhận nhầm từ trong câu hỏi thành tên thực thể, truy vấn tiếng Việt và tiếng Anh về KITTI đều tìm thấy Pseudo-LiDAR++ ở trang 7. Truy vấn về việc sử dụng BERT trả về năm bài trong cả hai ngôn ngữ.
+
+## Mốc đối chiếu trước đó
+
 Kiểm kê ngày 24/12/2026 trên nhánh `feature/structured-search-kg`. Mốc đối chiếu là commit `27837f1`. [Số liệu và các ca truy vấn](structured_results.json) lấy từ PostgreSQL, Neo4j, Qdrant và kết quả chạy kiểm thử. Các số đếm phản ánh phạm vi xử lý dữ liệu. Chưa đo độ chính xác của mô hình hoặc của toàn bộ đồ thị.
 
 ## Vấn đề và cách xử lý

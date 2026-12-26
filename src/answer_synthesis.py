@@ -30,7 +30,8 @@ def _missing(model, mode, start, trace):
                 image_context_retry=False, done_reason="missing_evidence")
 
 
-def synthesize(question, mode, evidence, model, *, multi=False, client=None, pdf=None, hints=(), budgeted=False):
+def synthesize(question, mode, evidence, model, *, multi=False, client=None, pdf=None, hints=(), budgeted=False,
+               by_paper=False):
     from src.adaptive_qa import algorithm_blocks, algorithm_name, focused_pdf, topics
     from src.llm import ollama_client
     from config import NUM_CTX
@@ -121,6 +122,11 @@ def synthesize(question, mode, evidence, model, *, multi=False, client=None, pdf
     pair = None
     if mode == "compare":
         pair = list(hints) or topics(question, mode)
+        if by_paper:
+            pair = [f"Bài {n}" for n in docs.values()]
+            prompt += (" Mỗi dòng so sánh một bài báo theo các tiêu chí trong câu hỏi. "
+                       "Bài N chỉ được dùng các id có paper bằng N. Ghi phương pháp và dữ liệu "
+                       "được hỏi trong text. Không tự suy ra ưu điểm hoặc hạn chế.")
         if 2 <= len(pair) <= 6 and all(0 < len(s) < 50 for s in pair):
             schema["properties"]["parts"].update(minItems=len(pair), maxItems=len(pair))
             fields["ids"]["minItems"] = 0
@@ -188,6 +194,12 @@ def synthesize(question, mode, evidence, model, *, multi=False, client=None, pdf
             part = dict(part, text=" ".join(line.strip() for line in part["sentences"]))
         ids = part["ids"] if part else []
         label = pair[index].replace("|", "\\|").replace("\n", " ") if pair else ""
+        if by_paper and pair:
+            paper = index + 1
+            title = next(t["paper_title"] for t in texts if t["paper"] == paper)
+            label = title.replace("|", "\\|").replace("\n", " ")
+            if any(type(n) is not int or n not in allowed or texts[n-1]["paper"] != paper for n in ids):
+                ids = []
         if not ids or any(type(n) is not int or n not in allowed for n in ids) or not part["text"].strip():
             if pair:
                 lines.append(f"| {label} | Chưa đủ dữ liệu | — | — | — |")
@@ -200,7 +212,7 @@ def synthesize(question, mode, evidence, model, *, multi=False, client=None, pdf
             return re.sub(r"\[(?:Trang|Page|Nguồn)\s+\d+\]", "", part[key], flags=re.I).strip()
         if mode == "compare":
             cells = [limit_prose(clean(k), 1).rstrip(".").replace("|", "\\|").replace("\n"," ") for k in ("title","text","strength","limitation")]
-            if pair and label.casefold() in cells[0].casefold():
+            if pair and (by_paper or label.casefold() in cells[0].casefold()):
                 cells[0] = label
             lines.append("| " + " | ".join(cells + [refs]) + " |")
         else:

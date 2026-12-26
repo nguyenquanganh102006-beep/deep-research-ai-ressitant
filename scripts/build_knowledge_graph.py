@@ -11,6 +11,35 @@ from src.structured import db, graph
 from src.structured.graph_extract import References, cached_rules, compact, edge, extract_llm, uid, version
 
 
+class ExtractionPaused(Exception):
+    pass
+
+
+def resilient_extraction(paper, chunks):
+    """Retry this paper from validated batch cache when the service is offline."""
+    import httpx
+    delay = 5
+    while True:
+        pending = []
+        try:
+            pending.extend(extract_llm(paper, chunks))
+        except (ConnectionError, httpx.TransportError) as exc:
+            print(json.dumps(dict(waiting_for="Ollama", paper=paper["paper_id"],
+                                  reason=type(exc).__name__, retry_seconds=delay)), flush=True)
+            for _ in range(delay):
+                flag = os.getenv("KG_PAUSE_FILE")
+                if flag and os.path.isfile(flag):
+                    raise ExtractionPaused from exc
+                time.sleep(1)
+            delay = min(60, delay * 2)
+        except Exception:
+            yield from pending
+            raise
+        else:
+            yield from pending
+            return
+
+
 def collect(conn, paper, resolver, catalog, llm):
     pid, rev = paper["paper_id"], paper["active_revision"]
     chunks = conn.execute("""SELECT c.chunk_id,c.section_id,c.content,s.paper_id,s.revision,s.section_type
@@ -33,9 +62,14 @@ def collect(conn, paper, resolver, catalog, llm):
     error = None
     if llm:
         try:
-            edges.extend(extract_llm(paper, chunks))
+            edges.extend(resilient_extraction(paper, chunks))
+        except ExtractionPaused:
+            raise
         except Exception as exc:
             error = "LLM: " + type(exc).__name__
+    if llm:
+        from src.structured.graph_quality import reconcile
+        edges = reconcile(paper, chunks, edges)
     by_id={str(ch["chunk_id"]):ch for ch in chunks}
     checked=[]
     for item in edges:
@@ -98,7 +132,7 @@ def changed_references(conn,session,resolver):
 
 
 def build(limit=None, llm=False, rebuild=False, paper_id=None, refresh_citations=False):
-    ver = version(llm)
+    ver = version(llm) + (":quality2" if llm else "")
     counts = Counter()
     with db.connect() as conn, graph.session() as session:
         graph.init(session)
@@ -109,6 +143,15 @@ def build(limit=None, llm=False, rebuild=False, paper_id=None, refresh_citations
         resolver = References(rows)
         changed = changed_references(conn,session,resolver) if refresh_citations else set()
         conn.commit()
+        if llm:
+            # Reconcile previously extracted papers from cache before starting new inference.
+            base = version(True)
+            offline = {r["paper_id"] for r in conn.execute("""
+                SELECT paper_id FROM ingest_jobs WHERE stage='LLM'
+                AND status IN ('LLM_FAILED','LLM_PARTIAL')
+                AND error_summary IN ('LLM: ConnectionError','LLM: ReadError')""")}
+            rows.sort(key=lambda p: (p["graph_status"] != "PARTIAL", p["paper_id"] in offline,
+                                     (p["graph_version"] or "").split(":quality")[0] != base))
         selected = [p for p in rows if (not paper_id or p["paper_id"]==paper_id) and
                     (rebuild or p["paper_id"] in changed or p["graph_status"]!="READY" or
                      (p["graph_version"]!=ver and (llm or not (p["graph_version"] or "").startswith(ver.split(":")[0]+":"))))][:limit]
@@ -131,6 +174,12 @@ def build(limit=None, llm=False, rebuild=False, paper_id=None, refresh_citations
                     counts["references"] += len(refs)
                     last_error = error
                     break
+                except ExtractionPaused:
+                    conn.rollback()
+                    db.job(conn,pid,rev,"GRAPH_INDEX",p["graph_status"])
+                    conn.commit()
+                    print("Paused waiting for Ollama", flush=True)
+                    return counts
                 except Exception as exc:
                     conn.rollback()
                     last_error = type(exc).__name__

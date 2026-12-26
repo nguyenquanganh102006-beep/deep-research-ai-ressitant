@@ -1,5 +1,13 @@
 # Tìm kiếm có cấu trúc và đồ thị nghiên cứu
 
+## Tổng hợp và so sánh nhiều bài
+
+Trong **Nghiên cứu**, chọn **Thêm vào nhóm** ở 2–4 bài từ kết quả tìm bài, tìm nội dung, tìm quan hệ, trang chi tiết hoặc danh sách bài dưới đồ thị. Có thể tìm nhiều lần để chọn đủ bài. Mở **Nhóm đã chọn** để bỏ bớt bài, sau đó bấm **Hỏi nhóm đã chọn**.
+
+Ví dụ, hãy hỏi “Hai nghiên cứu giải quyết vấn đề gì, dùng phương pháp nào và đánh giá trên dữ liệu nào? Dẫn nguồn cho từng bài.” Khi đọc kết quả, kiểm tra số bài được trích dẫn dưới câu trả lời và mở từng đoạn nguồn. Số bài được dẫn chỉ phản ánh phạm vi trích dẫn. Muốn so sánh điểm số, cần đối chiếu tập dữ liệu, cách chia tập và chỉ số đo.
+
+Hội thoại gắn với nhóm bài tại thời điểm mở. Sau khi thay đổi danh sách, bấm **Hỏi nhóm đã chọn** để chuyển sang nhóm mới. Chọn lại cùng các bài theo thứ tự khác vẫn dùng chung lịch sử. Dùng **Hỏi trên toàn kho** để bỏ giới hạn truy vấn.
+
 ## Sử dụng trên máy đã lập chỉ mục
 
 Mở Docker Desktop và Ollama. Chạy `.\start.cmd --structured`. Với môi trường Python đã cài đủ thư viện, có thể dùng trực tiếp các lệnh dưới đây tại thư mục dự án.

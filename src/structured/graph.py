@@ -7,7 +7,7 @@ from functools import lru_cache
 from contextlib import contextmanager
 
 from .relation_validator import DIRECT, direct, classify, sentence
-from .graph_extract import TYPES, RANGES, compact, norm, uid, edge, TOKEN, LEXICON, entity
+from .graph_extract import TYPES, RANGES, compact, norm, uid, edge, TOKEN, LEXICON, entity, plain_terms
 
 LABELS = TYPES | {"Paper", "Author"}
 RELATIONS = set(RANGES) | set(DIRECT) | {"CITES", "WRITTEN_BY"}
@@ -157,6 +157,33 @@ def semantic_ok(kind,source,target,props,ch):
     if target["type"] not in RANGES[kind]:
         return False
     names=[target["label"],*target.get("aliases",[])]
+    alias = props.get("local_alias")
+    if alias and alias == "".join(w[0] for w in target["label"].split()).upper():
+        names.append(alias)
+    if kind == "EVALUATED_ON" and props.get("evaluation_name"):
+        from .evaluation import evaluations
+        name = props["evaluation_name"]
+        known = LEXICON.get(norm(name))
+        same_dataset = known and known[0]=="Dataset" and known==LEXICON.get(norm(target["label"]))
+        if (not same_dataset and name.casefold() not in {n.casefold() for n in names}) or props.get("claim_status") != "ASSERTED":
+            return False
+        attrs = {k: props[k] for k in ("result_model","result_metric","result_value") if k in props}
+        return (quote,name,attrs) in evaluations(ch["section_type"], content, {name.casefold()})
+    if kind == "MENTIONS" and props.get("source_type") == "llm_extraction":
+        # Stored labels may use the earlier single-token Markdown normalization.
+        # The literal quote was already checked against the original chunk above.
+        legacy = re.sub(r"(?<![\w-])(_|\*\*)([^\W_]+(?:-[^\W_]+)*)\1(?![\w-])", r"\2", quote)
+        dash = str.maketrans("‐‑–", "---")
+        for variant in {legacy, plain_terms(quote), quote}:
+            if any(re.search(r"(?<![\w-])" + re.escape(name.translate(dash)) + r"(?![\w-])",
+                             variant.translate(dash), re.I) for name in names):
+                return True
+        # A shared node may acquire another paper's typographic spelling.
+        # Compare with the same normalization as its ID, after verifying the raw quote.
+        label = norm(target["label"]).translate(dash)
+        if label and re.search(r"(?<![\w-])"+re.escape(label)+r"(?![\w-])",
+                               norm(plain_terms(quote)).translate(dash)):
+            return True
     for name in names:
         for m in re.finditer(r"(?<![\w-])"+re.escape(name)+r"(?![\w-])",quote,re.I):
             if kind=="MENTIONS":
@@ -236,6 +263,29 @@ def _checked(rows, connection=None):
     return result
 
 
+def _type_conflict(row):
+    """Suppress clear contradictions in derived labels without deleting raw evidence."""
+    node=row["dst"]
+    kind=row["kind"]
+    if kind not in RANGES:
+        return False
+    name=plain_terms(node["label"])
+    if node["type"]=="Task" and re.fullmatch(r"[\w-]+, [\w-]+,? and [\w-]+ tasks",name,re.I):
+        return True
+    if node["type"]=="Method" and re.fullmatch(r"(?:root )?mean (?:squared|absolute)(?: L ?\d+)? error",name,re.I):
+        return True
+    if kind not in ("PROPOSES","EVALUATED_ON","USES"):
+        return False
+    quote=plain_terms(row["props"]["evidence_text"])
+    prefix=r"(?<![\w-])"+re.escape(name)
+    if node["type"]=="Dataset":
+        return bool(re.search(prefix+r" (?:video )?game(?:[,.;]|$)",quote,re.I))
+    if node["type"] in ("Model","Method"):
+        return bool(re.search(prefix+r", (?:an? |the )?(?:[\w-]+ ){0,7}"
+                              r"(?:library|benchmark)(?:[.,;]| for | featuring | consisting |$)",quote,re.I))
+    return False
+
+
 def _adjacent(ids, limit, kinds=None, direction="both"):
     if not ids:
         return []
@@ -246,7 +296,7 @@ def _adjacent(ids, limit, kinds=None, direction="both"):
             RETURN properties(startNode(r)) AS src, properties(endNode(r)) AS dst,
                    properties(r) AS props,type(r) AS kind ORDER BY r.paper_id, r.edge_id""",
             ids=list(ids), kinds=list(kinds or RELATIONS), cap=limit).data()
-    return _checked(rows)
+    return [r for r in _checked(rows) if not _type_conflict(r)]
 
 
 def _node(n):
@@ -255,15 +305,17 @@ def _node(n):
 
 def find_entity(name, types=None, limit=20):
     name = norm(name)
+    canonical = LEXICON.get(name)
+    canonical_id = entity(*canonical)["id"] if canonical else ""
     allowed = LABELS if types is None else set(types)
     if not name or len(name)>500 or not allowed.issubset(LABELS) or not 1<=limit<=100:
         raise ValueError("Invalid graph lookup")
     with session() as s:
         ids = [r["id"] for r in s.run("""MATCH (n:Research)
-            WHERE n.type IN $types AND (n.normalized_name CONTAINS $q OR $q IN coalesce(n.aliases_normalized,[]))
-            WITH n, CASE WHEN n.normalized_name=$q OR $q IN coalesce(n.aliases_normalized,[]) THEN 0 ELSE 1 END AS rank
+            WHERE n.type IN $types AND (n.id=$canonical OR n.normalized_name CONTAINS $q OR $q IN coalesce(n.aliases_normalized,[]))
+            WITH n, CASE WHEN n.id=$canonical THEN -1 WHEN n.normalized_name=$q OR $q IN coalesce(n.aliases_normalized,[]) THEN 0 ELSE 1 END AS rank
             RETURN n.id AS id ORDER BY rank, n.label,n.id LIMIT $cap""",
-            types=list(allowed), q=name, cap=limit*3)]
+            types=list(allowed), q=name, canonical=canonical_id, cap=limit*3)]
     # One valid adjacent edge is required; orphaned entities should not appear.
     found = {}
     for row in _adjacent(ids, max(200,limit*20)):

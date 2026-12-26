@@ -14,18 +14,51 @@ VERBS = (
 )
 DEFAULT = dict(Model="USES",Method="USES",Task="ADDRESSES",Concept="MENTIONS",Dataset="EVALUATED_ON")
 
+RANKING_NOTICE = ("Chưa thể xếp hạng mô hình. Cần đối chiếu cùng tập dữ liệu, cách chia tập, "
+                  "chỉ số và điều kiện đánh giá. Các bài liên quan chỉ dùng để tra cứu.")
+
+
+def ranking(query):
+    q=norm(query)
+    return bool(re.search(r"\b(?:tốt nhất|cao nhất|thấp nhất|dẫn đầu|best|highest|lowest|leaderboard)\b",q)
+                or re.search(r"\b(?:xếp hạng|rank|top[- ]?\d+)\s+(?:các |những )?(?:mô hình|phương pháp|models?|methods?)\b",q))
+
 
 def parse(query):
+    if ranking(query):
+        return dict(operator="AND",conditions=[],ranking=True)
     names=defaultdict(dict)
+    q=norm(query)
+    wanted={value for alias,value in LEXICON.items() if alias in q}
+    variants=[alias for alias,value in LEXICON.items() if value in wanted]
     for alias,(kind,name) in LEXICON.items():
         node=entity(kind,name)
         names[alias][node["id"]]=node
     with graph.session() as s:
-        for row in s.run("""MATCH (n:Research) WHERE n.type IN $types AND EXISTS { (n)--() }
-                RETURN n.id AS id,n.type AS type,n.label AS label,n.aliases_normalized AS aliases""",types=list(TYPES)):
+        for row in s.run("""MATCH (n:Research) WHERE n.type IN $types
+                AND ($q CONTAINS n.normalized_name OR n.normalized_name IN $variants OR
+                     any(a IN coalesce(n.aliases_normalized,[]) WHERE $q CONTAINS a))
+                AND EXISTS { (n)--() }
+                RETURN n.id AS id,n.type AS type,n.label AS label,n.aliases_normalized AS aliases""",
+                types=list(TYPES), q=q, variants=variants):
+            canonical=LEXICON.get(norm(row["label"]))
+            if canonical and canonical[0]==row["type"]:
+                for alias in variants:
+                    if LEXICON[alias]==canonical:
+                        names[alias][row["id"]]=dict(row)
             for alias in [norm(row["label"]),*(row["aliases"] or [])]:
                 names[alias][row["id"]]=dict(row)
     return parse_terms(query,names)
+
+
+def explicit_condition(predicate, entity_id):
+    """Expand a curated entity selected by ID, leaving local ambiguous choices intact."""
+    for kind,name in set(LEXICON.values()):
+        if entity(kind,name)["id"] == entity_id and kind in RANGES.get(predicate,()):
+            matches=parse(name)["conditions"]
+            if len(matches)==1 and matches[0]["entity_id"]==entity_id:
+                return dict(matches[0],predicate=predicate)
+    return dict(predicate=predicate,entity_id=entity_id)
 
 
 def parse_terms(query,names):
@@ -36,16 +69,30 @@ def parse_terms(query,names):
         raise ValueError("Use one operator at a time")
     conditions=[]
     inherited=None
-    pattern=re.compile(r"(?<![\w-])(?:"+"|".join(re.escape(x) for x in sorted(names,key=len,reverse=True) if x)+r")(?![\w-])")
+    # Verb aliases such as USE and prepositions such as On can also be graph nodes.
+    terms = [x for x in names if x and x in q and x not in
+             {"on","in","the","are","which","papers","paper","trên","nào","bài","báo","được"}]
+    if not terms:
+        return dict(operator=op,conditions=[],unresolved=q)
+    pattern=re.compile(r"(?<![\w-])(?:"+"|".join(re.escape(x) for x in sorted(terms,key=len,reverse=True))+r")(?![\w-])")
     for part in parts:
         last=0
         found=False
         for m in pattern.finditer(part):
+            if any(re.fullmatch(regex,m.group()) for _,regex in VERBS) and part[m.end():].strip(" ?!."):
+                continue
             found=True
             choices=names[m.group()]
-            if len(choices)!=1:
+            canonical=LEXICON.get(m.group())
+            if canonical:
+                n=entity(*canonical)
+                ids={n["id"]} | {k for k,v in choices.items() if v["type"]==canonical[0]
+                                 and LEXICON.get(norm(v["label"]))==canonical}
+            elif len(choices)!=1:
                 return dict(operator=op,conditions=[],ambiguous=m.group())
-            n=next(iter(choices.values()))
+            else:
+                n=next(iter(choices.values()))
+                ids={n["id"]}
             verbs=[(v.start(),pred) for pred,regex in VERBS
                    for v in re.finditer(r"\b(?:"+regex+r")\b",part[last:m.start()])]
             if verbs:
@@ -54,6 +101,8 @@ def parse_terms(query,names):
             if pred=="USES" and n["type"]=="Dataset":
                 pred="EVALUATED_ON"
             conditions.append(dict(predicate=pred,entity_id=n["id"],entity_type=n["type"],entity_name=n["label"]))
+            if len(ids)>1:
+                conditions[-1]["entity_ids"]=sorted(ids)
             last=m.end()
         if not found and op=="AND":
             return dict(operator=op,conditions=[],unresolved=part)
@@ -71,16 +120,20 @@ def confirmed(plan,filters=None,limit=20):
         kind=condition["predicate"]
         if kind not in RANGES:
             raise ValueError("Unsupported predicate")
-        for r in graph._adjacent([condition["entity_id"]],None,[kind],"incoming"):
+        ids=condition.get("entity_ids",[condition["entity_id"]])
+        for r in graph._adjacent(ids,None,[kind],"incoming"):
             p,e,props=r["src"],r["dst"],r["props"]
-            if (p["type"]!="Paper" or r["kind"]!=kind or e["id"]!=condition["entity_id"]
+            if (p["type"]!="Paper" or r["kind"]!=kind or e["id"] not in ids
                     or not graph._papers([r],filters,1) or not props.get("chunk_id")):
                 continue
             if kind!="MENTIONS" and props.get("claim_status")!=("BASELINE" if kind=="BASELINE" else "ASSERTED"):
                 continue
-            matches[p["id"]].setdefault(i,dict(predicate=kind,entity=e["label"],entity_id=e["id"],
+            if i in matches[p["id"]] and (not props.get("result_metric") or matches[p["id"]][i].get("result_metric")):
+                continue
+            matches[p["id"]][i] = dict(predicate=kind,entity=e["label"],entity_id=e["id"],
                 paper_id=p["id"],title=p["title"],year=p.get("year"),**{k:props.get(k) for k in
-                ("revision","chunk_id","section_id","page_start","evidence_text","source_status","claim_status")}))
+                ("revision","chunk_id","section_id","page_start","evidence_text","source_status","claim_status",
+                 "result_model","result_metric","result_value")})
     results=[]
     for pid,by_index in sorted(matches.items()):
         if plan["operator"]=="AND" and len(by_index)!=len(conditions):

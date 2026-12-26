@@ -80,7 +80,7 @@ def _graph_hits(query, filters, plan, parents, degraded):
         return []
 
 
-def retrieve(conn, query, filters, plan, degraded, compare=False):
+def retrieve(conn, query, filters, plan, degraded, compare=False, abstracts=False):
     cache, branches = {}, {}
     seed = None
     claims = {}
@@ -102,6 +102,9 @@ def retrieve(conn, query, filters, plan, degraded, compare=False):
     if compare and 1 < len(filters.get("paper_ids", [])) <= 10:
         for i, paper in enumerate(filters["paper_ids"]):
             branches[f"scope-{i}"] = run(scope={**filters, "paper_ids": [paper]}, limit=5)
+            if abstracts and not filters.get("section_types"):
+                branches[f"abstract-{i}"] = run(scope={**filters,"paper_ids":[paper],
+                                                      "section_types":["ABSTRACT"]},limit=1)
     if search.graph_available(degraded) and plan.use_graph:
         papers = _graph_hits(query, filters, plan, [{"paper_id":seed}] if seed else parents, degraded)
         claims = {p["paper_id"]:p["matched_relations"] for p in papers if p.get("matched_relations")}
@@ -235,7 +238,7 @@ def _single_pdf(conn, filters, evidence):
     return None
 
 
-def generate(query, sources, style, hints, model, pdf=None, *, budgeted=True):
+def generate(query, sources, style, hints, model, pdf=None, *, budgeted=True, by_paper=False):
     from src.answer_synthesis import synthesize
     from src.llm import answer_question
     from src.library import valid_citation_numbers
@@ -255,7 +258,8 @@ def generate(query, sources, style, hints, model, pdf=None, *, budgeted=True):
                 for i, s in enumerate(sources, 1)]
     if style:
         result = synthesize(query, style, numbered, model, hints=hints,
-                            multi=len({s["paper_id"] for s in sources}) > 1, budgeted=budgeted)
+                            multi=len({s["paper_id"] for s in sources}) > 1, budgeted=budgeted,
+                            by_paper=by_paper)
     else:
         result = answer_question(query, numbered, model_name=model, citation_unit="source")
     valid = valid_citation_numbers(result)
@@ -275,11 +279,25 @@ def chat(question, filters=None, mode="auto", *, history=None, model_name=None):
     filters = search.validate(question, filters)
     history = history or []
     query = resolve_question(question, history)
+    from .graph_query import ranking, RANKING_NOTICE
+    if mode in ("auto","graph") and not filters.get("paper_ids") and ranking(query) and (
+            mode=="graph" or re.search(r"\b(?:mô hình|phương pháp|models?|methods?)\b",query,re.I)):
+        return dict(intent="GRAPH",answer_method="graph",model_name=model,answer=RANKING_NOTICE,
+                    sources=[],citations=[],citation_unit="source",**search.status(set()))
     plan = build_plan(query, mode)
     style, hints = route(query, model)
+    group = mode == "detail" and len(filters.get("paper_ids", [])) > 1
+    if group and not style:
+        style = "overview"
     degraded = set()
     with db.connect() as conn:
-        hits = retrieve(conn, query, filters, plan, degraded, compare=style == "compare")
+        by_paper = group and style == "compare" and len(filters["paper_ids"]) <= 4
+        hits = retrieve(conn, query, filters, plan, degraded, compare=group or style == "compare",
+                        abstracts=by_paper)
+        if group:
+            if by_paper:
+                hits.sort(key=lambda h:h["section_type"] != "ABSTRACT")
+            hits = list(_diverse([h for h in hits if h["paper_id"] in filters["paper_ids"]]))
         sources = build_context(query, hits, style, model, history) if hits else []
         pdf = _single_pdf(conn, filters, sources)
     response = dict(intent=plan.intent, answer_method=style or "lookup", model_name=model,
@@ -292,7 +310,7 @@ def chat(question, filters=None, mode="auto", *, history=None, model_name=None):
         return dict(response, answer="Chưa tìm thấy đủ bằng chứng trong phạm vi đã chọn.")
     if style == "compare" and set(filters.get("paper_ids", [])) - {s["paper_id"] for s in sources}:
         return dict(response, answer="Chưa đủ bằng chứng cho từng bài được chọn để so sánh.", sources=sources)
-    response.update(generate(query, sources, style, hints, model, pdf))
+    response.update(generate(query, sources, style, hints, model, pdf, by_paper=by_paper))
     log.info("Structured retrieval intent=%s evidence=%d degraded=%s", plan.intent, len(sources), sorted(degraded))
     return response
 

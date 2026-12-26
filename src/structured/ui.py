@@ -8,6 +8,10 @@ from . import api, graph, search
 
 
 def scope_of(pid="", sid=""):
+    if isinstance(pid, list):
+        pid = sorted(set(pid))
+        if len(pid) < 2 or sid:
+            raise ValueError("Invalid group")
     return "research:" + json.dumps([pid, sid], ensure_ascii=False)
 
 
@@ -20,9 +24,44 @@ def paper_button(pid, key, title="Xem bài"):
     st.button(title, key=key, on_click=navigate, args=("Chi tiết", pid))
 
 
+GROUP_LIMIT = 4
+
+
+def toggle_paper(pid, title):
+    group = st.session_state.setdefault("research_picks", {})
+    if pid in group:
+        del group[pid]
+    elif len(group) < GROUP_LIMIT:
+        group[pid] = title
+
+
+def pick_button(pid, title, key):
+    group = st.session_state.get("research_picks", {})
+    selected = pid in group
+    st.button("Bỏ chọn" if selected else "Thêm vào nhóm", key="pick-"+key,
+              disabled=not selected and len(group) >= GROUP_LIMIT,
+              on_click=toggle_paper, args=(pid, title))
+
+
+def selection():
+    group = st.session_state.get("research_picks", {})
+    if not group:
+        st.caption(f'Chọn “Thêm vào nhóm” ở 2–{GROUP_LIMIT} bài để tổng hợp hoặc so sánh.')
+        return
+    a,b = st.columns([3,2])
+    with a.expander(f"Nhóm đã chọn · {len(group)}/{GROUP_LIMIT} bài"):
+        for pid,title in group.items():
+            st.button(title, icon=":material/remove_circle_outline:", key="drop-"+pid,
+                      help="Bỏ bài khỏi nhóm", on_click=toggle_paper, args=(pid,title))
+        st.button("Bỏ chọn tất cả", on_click=group.clear)
+    b.button("Hỏi nhóm đã chọn", type="primary", disabled=len(group)<2,
+             on_click=navigate, args=("Hỏi đáp",list(group)))
+
+
 def detail(pid):
     item = api.paper(pid)
     st.subheader(item["title"])
+    pick_button(pid,item["title"],"detail")
     st.caption(" · ".join([str(item["year"] or ""), *item["categories"]]))
     st.write(", ".join(map(str, item["authors"])))
     st.write(item["abstract"])
@@ -109,10 +148,12 @@ def lookup(view):
             st.text(hit["preview"])
             if (hit.get("source_url") or "").startswith(("http://","https://")):
                 st.link_button("Bản gốc",hit["source_url"])
-            a,b = st.columns(2)
+            a,b,c = st.columns(3)
             with a:
                 paper_button(pid,"detail"+str(i))
             b.button("Hỏi về bài này",key="askhit"+str(i),on_click=navigate,args=("Hỏi đáp",pid))
+            with c:
+                pick_button(pid,hit["paper_title"],"hit"+str(i))
             if hit.get("section_id"):
                 sid = str(hit["section_id"])
                 if st.button("Đọc toàn mục",key="read"+str(i)+sid):
@@ -136,7 +177,7 @@ def graph_filters(prefix):
 
 
 def graph_search():
-    st.caption("Ví dụ · Which papers use BERT AND are evaluated on SQuAD?")
+    st.caption("Thử hỏi “Bài nào sử dụng BERT?” hoặc “Bài nào được đánh giá trên KITTI?”")
     structured=st.checkbox("Chọn từng quan hệ và thực thể")
     conditions=[]
     terms=[]
@@ -175,14 +216,20 @@ def graph_search():
         st.caption("Chưa xác nhận được bài đáp ứng các điều kiện đã chọn.")
     for i,item in enumerate(data["confirmed"]):
         paper_button(item["paper_id"],f"confirmed{i}",item["title"])
+        pick_button(item["paper_id"],item["title"],f"confirmed{i}")
         for j,rel in enumerate(item["matched_relations"]):
             with st.expander(rel["predicate"]+" · "+rel["entity"]):
+                if rel.get("result_model") and rel.get("result_metric") and rel.get("result_value"):
+                    st.text(f"{rel['result_model']} · {rel['result_metric']} = {rel['result_value']}")
+                if rel.get("page_start"):
+                    st.caption(f"Trang {rel['page_start']}")
                 st.text(rel["evidence_text"])
                 st.button("Mở mục gốc",key=f"rel{i}-{j}",on_click=open_source,
                           args=(item["paper_id"],rel["section_id"]))
     st.markdown("**Liên quan về nội dung · chưa xác nhận quan hệ**")
     for i,item in enumerate(data["related"]):
         paper_button(item["paper_id"],f"related-hit{i}",item["paper_title"])
+        pick_button(item["paper_id"],item["paper_title"],f"related{i}")
         st.caption("Gần nghĩa" if item["relation_status"]=="VECTOR_RELATED" else "Trùng từ khóa")
 
 
@@ -191,7 +238,7 @@ def explorer(pid):
     nodes = graph.entities(query.strip()) if query.strip() else []
     options = {n["id"]: n["type"]+" · "+n["label"] for n in nodes}
     if pid:
-        options[pid] = pid
+        options[pid] = api.paper(pid)["title"]
     if not options:
         st.caption("Chọn bài từ kết quả tìm kiếm hoặc nhập tên thực thể để xem liên kết.")
         return
@@ -223,6 +270,15 @@ def explorer(pid):
     for e in data["edges"]:
         dot.append(f'{q(e["source"])} -> {q(e["target"])} [label={q(e["type"])}];')
     st.graphviz_chart("\n".join(dot+["}"]))
+    papers = [n for n in data["nodes"] if n["type"]=="Paper"]
+    if papers:
+        with st.expander(f"Chọn bài từ đồ thị · {len(papers)} bài"):
+            for n in papers:
+                left,right = st.columns([3,1])
+                with left:
+                    paper_button(n["id"],"graph-"+n["id"],n["label"])
+                with right:
+                    pick_button(n["id"],n["label"],"graph-"+n["id"])
     for i,e in enumerate(data["edges"]):
         with st.expander(f'{labels[e["source"]]} → {e["type"]} → {labels[e["target"]]}'):
             for ev in e["evidence"]:
@@ -238,8 +294,14 @@ def explorer(pid):
                 if labels[node].startswith("Paper ·"):
                     paper_button(node,"node"+str(i)+side,labels[node])
 
-def response(result, key):
+def response(result, key, group=None):
     st.markdown(result["answer"])
+    if group:
+        cited = {s["paper_id"] for s in result.get("sources",[]) if s.get("cited")}
+        st.caption(f"Đã trích dẫn {len(cited.intersection(group))}/{len(group)} bài trong nhóm.")
+        for pid,title in group.items():
+            if pid not in cited:
+                st.caption("Chưa có trích dẫn · "+title)
     for warning in result.get("warnings", []):
         st.caption(warning)
     for region in result.get("regions") or []:
@@ -268,7 +330,15 @@ def open_source(pid, sid):
 
 def research(pid,sid,open_thread,model_name):
     from .retrieval import chat
-    if pid:
+    group = None
+    if isinstance(pid,list):
+        group = {p:api.paper(p)["title"] for p in pid}
+        st.markdown(f"**Hỏi trong nhóm {len(group)} bài**")
+        for title in group.values():
+            st.write("• "+title)
+        st.caption("Thử hỏi “So sánh phương pháp, dữ liệu và hạn chế của các bài này.”")
+        st.button("Hỏi trên toàn kho",on_click=navigate,args=("Hỏi đáp",))
+    elif pid:
         title = api.paper(pid)["title"]
         if sid:
             title += " · "+api.section(UUID(sid))["heading_path"]
@@ -283,7 +353,7 @@ def research(pid,sid,open_thread,model_name):
         st.chat_message("user").write(prompt)
         with st.chat_message("assistant"):
             if answer:
-                response(answer,index)
+                response(answer,index,group)
                 history.append(dict(question=prompt,answer=answer["answer"]))
             else:
                 st.caption("Đang xử lý…")
@@ -291,16 +361,17 @@ def research(pid,sid,open_thread,model_name):
     if question and question.strip():
         st.chat_message("user").write(question)
         turn = conversations.begin(scope,thread,question,model_name)
-        filters = {"paper_ids":[pid]} if pid else {}
+        filters = {"paper_ids":list(group) if group else [pid]} if pid else {}
         if sid:
             filters["section_ids"] = [sid]
         with st.chat_message("assistant"), st.spinner("Đang đối chiếu tài liệu…"):
             try:
-                result = chat(question,filters,history=history[-4:],model_name=model_name)
+                result = chat(question,filters,mode="detail" if group else "auto",
+                              history=history[-4:],model_name=model_name)
             except Exception:
                 result = {"answer":"Chưa thể trả lời. Kiểm tra kết nối dịch vụ hoặc chuyển sang Kho tài liệu."}
             conversations.finish(turn,result)
-            response(result,len(past))
+            response(result,len(past),group)
         st.rerun()
 
 
@@ -309,16 +380,18 @@ def workspace(open_thread,model_name):
     ss = st.session_state
     pid,sid = json.loads(ss.get("research_scope",scope_of()).split(":",1)[1])
     views = ["Tìm bài","Tìm nội dung","Đồ thị","Tìm quan hệ","Hỏi đáp"]
-    if pid:
+    if pid and not isinstance(pid,list):
         views.append("Chi tiết")
     view = st.radio("Công cụ",views,key="research_view",horizontal=True,label_visibility="collapsed")
     try:
+        if view!="Hỏi đáp" or ss.get("research_picks"):
+            selection()
         if view=="Chi tiết":
             detail(pid)
         elif view=="Tìm quan hệ":
             graph_search()
         elif view=="Đồ thị":
-            explorer(pid)
+            explorer(pid if isinstance(pid,str) else "")
         elif view=="Hỏi đáp":
             research(pid,sid,open_thread,model_name)
         else:

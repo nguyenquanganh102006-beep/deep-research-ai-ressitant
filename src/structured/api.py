@@ -154,15 +154,21 @@ class GraphSearch(Request):
 
 @app.post("/api/graph/search")
 def graph_search(req: GraphSearch):
-    from .graph_query import parse, confirmed
+    from .graph_query import parse, confirmed, explicit_condition, RANKING_NOTICE
     filters=search.validate(req.query,req.filters)
     result=search.search("chunk",req.query,filters,req.limit,"hybrid")
     hits=[]
     plan=dict(operator=req.operator,conditions=[dict(predicate=c.predicate,entity_id=c.entity_id) for c in req.conditions])
     if "neo4j" not in result["degraded_components"]:
         try:
-            if not req.conditions:
+            if req.conditions:
+                plan["conditions"]=[explicit_condition(c.predicate,c.entity_id) for c in req.conditions]
+            else:
                 plan=parse(req.query)
+                if plan.get("ranking"):
+                    result["warnings"].append(RANKING_NOTICE)
+                elif plan.get("ambiguous"):
+                    result["warnings"].append("Tên có nhiều nghĩa. Hãy chọn từng quan hệ và thực thể.")
             hits=confirmed(plan,filters,req.limit)
         except ValueError:
             raise
