@@ -18,7 +18,7 @@ def audit():
             RETURN properties(a) AS src,properties(b) AS dst,properties(r) AS props,type(r) AS kind""")
         while records := result.fetch(300):
             rows = [r.data() for r in records]
-            valid = {r["props"]["edge_id"] for r in graph._checked(rows,conn)}
+            valid = {r["props"]["edge_id"] for r in graph._checked(rows,conn,include_review=True)}
             for r in rows:
                 key = r["props"]["edge_id"]
                 if key not in valid:

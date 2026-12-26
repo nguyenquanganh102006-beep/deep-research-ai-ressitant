@@ -67,9 +67,8 @@ def collect(conn, paper, resolver, catalog, llm):
             raise
         except Exception as exc:
             error = "LLM: " + type(exc).__name__
-    if llm:
-        from src.structured.graph_quality import reconcile
-        edges = reconcile(paper, chunks, edges)
+    from src.structured.graph_quality import reconcile
+    edges = reconcile(paper, chunks, edges)
     by_id={str(ch["chunk_id"]):ch for ch in chunks}
     checked=[]
     for item in edges:

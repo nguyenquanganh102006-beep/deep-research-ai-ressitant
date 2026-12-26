@@ -37,11 +37,13 @@ class GraphQuality(unittest.TestCase):
         self.assertEqual(list(explicit_evaluations("EXPERIMENT",quote)),[(quote,"KITTI",{})])
         for line in ("We will evaluate on MNIST.", "We do not test on MNIST.",
                      "We evaluate a model trained on CIFAR10.", "We evaluate a model fine-tuned on MNIST.",
-                     "They evaluated on CIFAR10.", "We evaluate on CIFAR-10-C.",
-                     "We test on SQuAD 2.0.", "We evaluate on MNIST but train on CIFAR10."):
+                     "They evaluated on CIFAR10.", "We evaluate on CIFAR-10-Unknown.",
+                     "We test on SQuAD 3.0.", "We evaluate on MNIST but train on CIFAR10."):
             with self.subTest(line=line):
                 self.assertFalse(list(explicit_evaluations("EXPERIMENT",line)))
         self.assertFalse(list(explicit_evaluations("RELATED_WORK",quote)))
+        for variant in ("CIFAR-10-C","SQuAD 2.0","SQuAD 1.1"):
+            self.assertEqual([x[1] for x in explicit_evaluations("RESULT","We test on "+variant+".")],[variant])
         rows=list(explicit_evaluations("RESULT","We then evaluate our approach on MNIST, CIFAR10 and CIFAR100."))
         self.assertEqual([r[1] for r in rows],["MNIST","CIFAR10","CIFAR100"])
 

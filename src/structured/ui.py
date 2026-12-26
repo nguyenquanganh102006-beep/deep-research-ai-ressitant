@@ -218,7 +218,8 @@ def graph_search():
         paper_button(item["paper_id"],f"confirmed{i}",item["title"])
         pick_button(item["paper_id"],item["title"],f"confirmed{i}")
         for j,rel in enumerate(item["matched_relations"]):
-            with st.expander(rel["predicate"]+" · "+rel["entity"]):
+            prefix=f"Điều kiện {rel['condition_index']+1} · " if len(data["plan"]["conditions"])>1 else ""
+            with st.expander(prefix+rel["predicate"]+" · "+rel["entity"]):
                 if rel.get("result_model") and rel.get("result_metric") and rel.get("result_value"):
                     st.text(f"{rel['result_model']} · {rel['result_metric']} = {rel['result_value']}")
                 if rel.get("page_start"):
@@ -230,7 +231,8 @@ def graph_search():
     for i,item in enumerate(data["related"]):
         paper_button(item["paper_id"],f"related-hit{i}",item["paper_title"])
         pick_button(item["paper_id"],item["paper_title"],f"related{i}")
-        st.caption("Gần nghĩa" if item["relation_status"]=="VECTOR_RELATED" else "Trùng từ khóa")
+        st.caption({"VECTOR_RELATED":"Gần nghĩa","GRAPH_RELATED":"Có thực thể chung",
+                    "KEYWORD_RELATED":"Trùng từ khóa"}[item["relation_status"]])
 
 
 def explorer(pid):
@@ -336,6 +338,18 @@ def research(pid,sid,open_thread,model_name):
         st.markdown(f"**Hỏi trong nhóm {len(group)} bài**")
         for title in group.values():
             st.write("• "+title)
+        if st.checkbox("Đối chiếu kết quả thực nghiệm có nguồn",key=f"experiments_{sid}"):
+            columns=dict(paper="Bài báo",dataset="Tập dữ liệu và phiên bản",result_model="Mô hình",
+                         result_metric="Chỉ số",result_value="Giá trị",data_split="Phân tập",
+                         experiment_conditions="Điều kiện",page_start="Trang",chunk_id="Mã đoạn",evidence_text="Bằng chứng")
+            st.caption("Mỗi dòng dựa trên một bằng chứng riêng. Chỉ so sánh khi cùng phiên bản dữ liệu, phân tập, chỉ số và điều kiện.")
+            try:
+                observations=list(graph.experiment_rows(group))
+            except Exception:
+                st.caption("Chưa truy cập được đồ thị. Bạn vẫn có thể hỏi trên nhóm bài đã chọn.")
+            else:
+                st.dataframe([{label:str(row[k]) if row.get(k) is not None else "Chưa xác định"
+                               for k,label in columns.items()} for row in observations],hide_index=True)
         st.caption("Thử hỏi “So sánh phương pháp, dữ liệu và hạn chế của các bài này.”")
         st.button("Hỏi trên toàn kho",on_click=navigate,args=("Hỏi đáp",))
     elif pid:

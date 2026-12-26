@@ -156,6 +156,9 @@ def semantic_ok(kind,source,target,props,ch):
                 and direct(source,target,kind,ch["section_type"],quote))
     if target["type"] not in RANGES[kind]:
         return False
+    if props.get("explicit_relation"):
+        from .relation_validator import explicit_relations
+        return (quote,target["type"],target["label"],kind) in explicit_relations(ch["section_type"],content)
     names=[target["label"],*target.get("aliases",[])]
     alias = props.get("local_alias")
     if alias and alias == "".join(w[0] for w in target["label"].split()).upper():
@@ -194,7 +197,7 @@ def semantic_ok(kind,source,target,props,ch):
     return False
 
 
-def _checked(rows, connection=None):
+def _checked(rows, connection=None, *, include_review=False):
     """Rehydrate quotes and revision links even if Neo4j cleanup was interrupted."""
     from . import db
     if not rows:
@@ -231,7 +234,26 @@ def _checked(rows, connection=None):
                 or str(c["section_id"])!=props["section_id"] or not quote
                 or compact(quote) not in compact(c["content"])):
                 continue
-            if not semantic_ok(r["kind"],a,b,props,c):
+            supported=semantic_ok(r["kind"],a,b,props,c) and not _type_conflict(r)
+            if supported and r["kind"] in RANGES and r["kind"]!="MENTIONS":
+                text=compact(c["content"])
+                offset=text.find(compact(quote))
+                previous=text[:offset].rstrip()[-220:]
+                if re.search(r"(?:prior work|in the literature|others reported|previous studies|according to)[^.!?]*[.:]?$",
+                             previous,re.I) and not re.search(r"\b(?:we|our)\b",quote,re.I):
+                    supported=False
+                if r["kind"]=="EVALUATED_ON":
+                    if re.search(r"\b(?:train(?:ing)? (?:set|split)|pretrained on|trained on)\b",quote,re.I):
+                        supported=False
+                    if re.search(r"\b(?:SQuAD|CIFAR|ImageNet)\b",b["label"],re.I) and re.search(
+                            re.escape(b["label"])+r"(?:-C\b|\s+v?\d+\.\d+|-\d+K\b)",quote,re.I):
+                        supported=False
+                    split=re.search(r"\b(test|validation|development|dev) (?:set|split)\b",quote,re.I)
+                    props["data_split"]=split[1] if split and len(re.findall(r"\b(?:test|validation|development|dev) (?:set|split)\b",quote,re.I))==1 else None
+                    props["experiment_conditions"]=quote if props.get("result_metric") else None
+            props["semantic_status"]=("NEEDS_REVIEW" if not supported else
+                                      "MENTION_ONLY" if r["kind"]=="MENTIONS" else "SUPPORTED")
+            if not supported and not include_review:
                 continue
             props.update(page_start=c["page_start"],page_end=c["page_end"],
                          section_type=c.get("section_type"),content_type=c.get("content_type"))
@@ -248,10 +270,14 @@ def _checked(rows, connection=None):
                 continue
             author = p["authors"][order]
             name = compact(author if isinstance(author,str) else author.get("name",""))
-            if quote!=name or b["id"]!=uid("author",p["paper_id"],order,norm(name)):
+            # Author IDs predate entity-only dash/Markdown normalization.
+            import unicodedata
+            legacy=re.sub("[‐–−]","-",compact(unicodedata.normalize("NFKC",name)).casefold()).strip(' .,;:“”"')
+            if quote!=name or b["id"] not in {uid("author",p["paper_id"],order,x) for x in (norm(name),legacy)}:
                 continue
         else:
             continue
+        props.setdefault("semantic_status","METADATA")
         props.update(paper_title=p["title"],year=p.get("year"),primary_topic=p.get("primary_topic"))
         if a["type"]=="Paper":
             a.update(p)
@@ -270,33 +296,73 @@ def _type_conflict(row):
     if kind not in RANGES:
         return False
     name=plain_terms(node["label"])
-    if node["type"]=="Task" and re.fullmatch(r"[\w-]+, [\w-]+,? and [\w-]+ tasks",name,re.I):
+    if re.fullmatch(r"(?:the )?(?:model|method|system|dataset|algorithm|approach|framework|experiments?|results?|batch size|learning rate|weight decay|epochs?)(?:\s*[=:]?\s*[\d.]+%?)?|\d+(?:\.\d+)?(?:%| (?:samples|epochs|images))?",name,re.I):
         return True
-    if node["type"]=="Method" and re.fullmatch(r"(?:root )?mean (?:squared|absolute)(?: L ?\d+)? error",name,re.I):
+    if any(norm(name)==norm(a) for a in row.get("src",{}).get("authors",[]) if isinstance(a,str)):
+        return True
+    if node["type"]=="Model" and re.search(r"\b(?:library|framework|toolkit)$",name,re.I):
+        return True
+    if node["type"]=="Method" and re.search(r"\b(?:benchmark|dataset)$",name,re.I):
+        return True
+    if node["type"]=="Task" and re.fullmatch(r"[^,]+, [^,]+,? and [^,]+",name,re.I):
+        return True
+    quote=plain_terms(row["props"]["evidence_text"])
+    prefix=r"(?<![\w-])"+re.escape(name)
+    if node["type"]=="Method" and re.fullmatch(r"MSE|RMSE|MAE|(?:root )?mean (?:squared|absolute)(?: L ?\d+)? error",name,re.I):
+        return not re.search(prefix+r"(?: \([A-Z]+\))? (?:as (?:the |a |our )?)?(?:training )?(?:loss|objective)\b",quote,re.I)
+    if node["type"]=="Model" and re.search(prefix+r"(?:,| is| as) (?:an? |the )?(?:[\w-]+ ){0,5}(?:library|toolkit|software framework)\b",quote,re.I):
         return True
     if kind not in ("PROPOSES","EVALUATED_ON","USES"):
         return False
-    quote=plain_terms(row["props"]["evidence_text"])
-    prefix=r"(?<![\w-])"+re.escape(name)
     if node["type"]=="Dataset":
         return bool(re.search(prefix+r" (?:video )?game(?:[,.;]|$)",quote,re.I))
     if node["type"] in ("Model","Method"):
         return bool(re.search(prefix+r", (?:an? |the )?(?:[\w-]+ ){0,7}"
-                              r"(?:library|benchmark)(?:[.,;]| for | featuring | consisting |$)",quote,re.I))
+                              r"(?:library|benchmark|dataset|toolkit)(?:[.,;]| for | featuring | consisting |$)",quote,re.I))
     return False
 
 
-def _adjacent(ids, limit, kinds=None, direction="both"):
+def _adjacent(ids, limit, kinds=None, direction="both",filters=None):
+    from . import db
     if not ids:
-        return []
+        return
     path = {"both":"-[r]-", "incoming":"<-[r]-", "outgoing":"-[r]->"}[direction]
-    with session() as s:
-        rows = s.run(f"""UNWIND $ids AS id MATCH (n:Research {{id:id}}){path}(other:Research)
-            WHERE type(r) IN $kinds
-            RETURN properties(startNode(r)) AS src, properties(endNode(r)) AS dst,
-                   properties(r) AS props,type(r) AS kind ORDER BY r.paper_id, r.edge_id""",
-            ids=list(ids), kinds=list(kinds or RELATIONS), cap=limit).data()
-    return [r for r in _checked(rows) if not _type_conflict(r)]
+    emitted=offset=0
+    with session() as s, db.connect() as conn:
+        while True:
+            rows = s.run(f"""UNWIND $ids AS id MATCH (n:Research {{id:id}}){path}(other:Research)
+                WHERE type(r) IN $kinds
+                WITH DISTINCT r ORDER BY r.paper_id, r.edge_id, elementId(r) SKIP $offset LIMIT $cap
+                RETURN properties(startNode(r)) AS src, properties(endNode(r)) AS dst,
+                       properties(r) AS props,type(r) AS kind""",
+                ids=list(ids), kinds=list(kinds or RELATIONS), offset=offset,cap=200).data()
+            for row in _checked(rows,conn):
+                if filters and not _papers([row],filters,1):
+                    continue
+                yield row
+                emitted+=1
+                if limit is not None and emitted>=limit:
+                    return
+            offset+=len(rows)
+            if len(rows)<200:
+                return
+
+
+def experiment_rows(papers):
+    """One observation per supported edge. Never join unrelated USES edges."""
+    seen=set()
+    for r in _adjacent(list(papers),None,["EVALUATED_ON"],"outgoing"):
+        p=r["props"]
+        pid=r["src"]["id"]
+        if pid not in papers or p.get("claim_status")!="ASSERTED":
+            continue
+        seen.add(pid)
+        yield dict(paper=papers[pid],dataset=r["dst"]["label"],**{
+            k:p.get(k) for k in ("result_model","result_metric","result_value","data_split",
+                                "experiment_conditions","page_start","chunk_id","evidence_text")})
+    for pid in papers:
+        if pid not in seen:
+            yield dict(paper=papers[pid])
 
 
 def _node(n):
@@ -335,9 +401,7 @@ def neighbors(node_id, depth=1, limit=50, kinds=None, filters=None):
     truncated = False
     for _ in range(depth):
         next_ids = set()
-        for row in _adjacent(frontier, 5*limit+1,kinds):
-            if filters and not _allowed(row["props"],filters):
-                continue
+        for row in _adjacent(frontier,None,kinds,filters=filters):
             a,b,props,kind = row["src"],row["dst"],row["props"],row["kind"]
             key = a["id"],b["id"],kind
             if key not in edges and (len(edges)>=limit or len(set(nodes)|set(key[:2]))>limit+1):
@@ -387,23 +451,51 @@ def get_citations(paper_id,direction="outgoing",limit=20):
 def find_related_papers(paper_id, filters=None, limit=20):
     if not 1<=limit<=100:
         raise ValueError("Invalid limit")
-    rows = _adjacent([paper_id],200,["CITES",*RANGES])
+    rows = list(_adjacent([paper_id],None,["CITES",*RANGES]))
     entities = {r["dst"]["id"] for r in rows if r["kind"]!="CITES"}
-    matches = _adjacent(entities,limit*15,list(RANGES),"incoming")
-    return _papers([r for r in rows if r["kind"]=="CITES"] + [
-        r for r in matches if r["src"]["id"]!=paper_id], filters,limit,paper_id)
+    matches = _adjacent(entities,None,list(RANGES),"incoming",filters)
+    from itertools import chain
+    return ranked_related(chain((r for r in rows if r["kind"]=="CITES"),
+                                (r for r in matches if r["src"]["id"]!=paper_id)),filters,limit,paper_id)
+
+
+def ranked_related(rows,filters,limit,source=None):
+    weights=defaultdict(dict)
+    papers={}
+    for r in rows:
+        match=_papers([r],filters,1,source)
+        if not match:
+            continue
+        p=match[0]
+        pid=p["paper_id"]
+        entry=papers.setdefault(pid,p)
+        for cid in p["evidence_ids"]:
+            if cid not in entry["evidence_ids"] and len(entry["evidence_ids"])<8:
+                entry["evidence_ids"].append(cid)
+        k=r["kind"]
+        weights[pid][k,r["dst"]["id"]]=5 if k=="CITES" else 1 if k=="MENTIONS" else 3
+    hits=list(papers.values())
+    for hit in hits:
+        hit.update(relation_status="GRAPH_RELATED",graph_score=sum(weights[hit["paper_id"]].values()))
+    return sorted(hits,key=lambda h:(-h["graph_score"],h["paper_id"]))[:limit]
+
+
+def related_entities(plan,filters,limit,excluded):
+    ids={i for c in plan["conditions"] for i in c.get("entity_ids",[c["entity_id"]])}
+    rows=_adjacent(ids,None,list(RANGES),"incoming",filters)
+    return ranked_related((r for r in rows if r["src"]["id"] not in excluded),filters,limit)
 
 
 def find_papers_by_method(entity_id,filters=None,limit=20):
     if not 1<=limit<=100:
         raise ValueError("Invalid limit")
-    return _papers(_adjacent([entity_id],limit*10,["USES","PROPOSES"],"incoming"),filters,limit)
+    return _papers(_adjacent([entity_id],None,["USES","PROPOSES"],"incoming",filters),filters,limit)
 
 
 def find_papers_by_dataset(entity_id,filters=None,limit=20):
     if not 1<=limit<=100:
         raise ValueError("Invalid limit")
-    return _papers(_adjacent([entity_id],limit*10,["EVALUATED_ON"],"incoming"),filters,limit)
+    return _papers(_adjacent([entity_id],None,["EVALUATED_ON"],"incoming",filters),filters,limit)
 
 
 def candidates(query,filters=None,limit=20):

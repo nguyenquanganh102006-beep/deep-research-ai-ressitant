@@ -24,6 +24,8 @@ def sentence(text, start, end):
 
 
 def status(section, text):
+    if re.search(r"\b(?:in the literature|in (?:a )?prior work|other authors|previously reported|as reported|from the literature|existing studies|past studies|other studies|cited by)\b",text,re.I):
+        return "ATTRIBUTED"
     if NEG.search(text):
         return "NEGATED"
     if FUTURE.search(text):
@@ -58,14 +60,54 @@ def classify(section,kind,text,start,end):
                 rel = "MENTIONS"
         elif kind=="Dataset" and re.search(
                 r"\b(?:we (?:evaluate[ds]?|test(?:ed)?|benchmark(?:ed)?|(?:conduct|perform)(?:ed)? experiments|report results)|our (?:model|method) (?:is|was) (?:evaluated|tested))(?: [\w-]+){0,6} on (?:the )?$",prefix,re.I):
-            rel = "EVALUATED_ON"
+            if not re.search(r"\b(?:pre[- ]?)?train(?:ing|ed)?\b",prefix,re.I) and not re.match(
+                    r"(?:\.\d|[-+]\w| (?:v?\d+(?:\.\d+)?|train(?:ing)?)\b)",suffix,re.I):
+                rel = "EVALUATED_ON"
         elif kind=="Task" and re.search(
                 r"\b(?:we|this paper) (?:addresses|address|study|studies|tackles?|focus(?:es)? on|explores?) "
                 r"(?:the (?:task|problem) of )?(?:(?:unsupervised|supervised|semi-supervised|personalized|multilingual|zero-shot|few-shot|open-domain|weakly supervised) )?$",prefix,re.I):
             rel = "ADDRESSES"
     if rel=="MENTIONS" and state=="ASSERTED":
         state="UNCERTAIN"
-    return rel,state,quote[max(0,a-190):b+170]
+    return rel,state,quote
+
+
+def explicit_relations(section, text):
+    """Only coordinated objects of one direct assertion, never arbitrary co-occurrence."""
+    from .graph_extract import TOKEN, LEXICON, norm, RANGES, plain_terms
+    for quote in re.split(r"(?<=[.!?])\s+",text):
+        if len(quote)>900 or not re.search(r"\b(?:we|our|this paper)\b",quote,re.I):
+            continue
+        clean=plain_terms(quote).replace("**","")
+        baseline=re.search(r"\bwe (?:use|include|select|choose) (?:the )?",clean,re.I)
+        match=re.search(r"\b(?:we|this paper) (?:also |further )?(?P<v>use[d]?|employ|adopt|utilize|proposes?|introduces?|address(?:es)?|tackles?) (?:an? |the )?(?:new |novel |pre-trained )?",clean,re.I)
+        if not match:
+            continue
+        state=status(section,clean)
+        pred={"propos":"PROPOSES","intro":"PROPOSES","addre":"ADDRESSES","tackl":"ADDRESSES"}.get(match["v"].lower()[:5],"USES")
+        if baseline and state=="BASELINE":
+            pred="BASELINE"
+        elif state!="ASSERTED":
+            continue
+        pos=match.end()
+        for _ in range(6):
+            term=TOKEN.match(clean,pos)
+            if not term:
+                break
+            kind,name=LEXICON[norm(term[0])]
+            tail=clean[term.end():]
+            if pred=="PROPOSES" and re.match(r" (?:architecture|variant|based|model|extension|framework)\b",tail,re.I):
+                break
+            if kind not in RANGES[pred] or (term[0].islower() and len(term[0])<=4):
+                break
+            if pred=="BASELINE" and not re.match(r" as (?:a |the )?baseline\b",tail,re.I):
+                break
+            if not tail or re.match(r"[,.;:(\[]| (?:for|in|as|to|with|on|and|model|architecture|network|algorithm|encoder|optimizer|that|which|by|from)\b",tail,re.I):
+                yield quote,kind,name,pred
+            sep=re.match(r"(?: for (?:[\w-]+ ){0,3}[\w-]+)?(?:, (?:and )?| and )(?:the )?",tail,re.I)
+            if not sep:
+                break
+            pos=term.end()+sep.end()
 
 
 def direct(source, target, predicate, section, text):

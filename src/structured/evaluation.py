@@ -44,7 +44,8 @@ def explicit_evaluations(section, text):
         if status(section,clean)!="ASSERTED" or _CONTEXT.search(clean):
             continue
         score = _RESULT.search(clean)
-        action = score or _TEST.search(clean)
+        passive = re.search(r"\b(?:experiments (?:are|were) (?:conducted|performed)|our (?:approach|method|model) (?:is|was) (?:tested|evaluated)) on (?:the )?",clean,re.I)
+        action = score or passive or _TEST.search(clean)
         if not action:
             continue
         props = {}
@@ -55,7 +56,7 @@ def explicit_evaluations(section, text):
                     or re.search(r"\[\d+\]",clean[:score.start()])):
                 continue
             props=dict(result_model=model,result_metric=score["metric"],result_value=score["score"])
-        elif re.search(r"\b(?:based|focus|tune|tuned|fine-tuned|training|learned|built|using data|on)\b",action["object"],re.I):
+        elif not passive and re.search(r"\b(?:based|focus|tune|tuned|fine-tuned|training|learned|built|using data|on)\b",action["object"],re.I):
             continue
         pos=action.end()
         for _ in range(8):
@@ -63,7 +64,7 @@ def explicit_evaluations(section, text):
             if not match or LEXICON[norm(match[0])][0]!="Dataset":
                 break
             rest=clean[match.end():]
-            if re.match(r"(?:\.\d|[-+]\w| (?:v?\d+(?:\.\d+)?|validation only|pretraining|training)\b)",rest,re.I):
+            if re.match(r"(?:\.\d|[-+]\w| (?:v?\d+(?:\.\d+)?|validation only|pretraining|train(?:ing)?)\b)",rest,re.I):
                 break
             if score and re.match(r"(?:/|,? (?:and|or)\b|, [A-Z])",rest):
                 break
@@ -108,6 +109,8 @@ def evaluations(section, text, datasets):
                 if not hit:
                     break
                 name = hit["name"]
+                if re.match(r"(?:\.\d| (?:v?\d+(?:\.\d+)?|train(?:ing)?|pretraining)\b)",clean[hit.end():],re.I):
+                    break
                 if name.lower() in {"we","our","the","a","an","cpu","gpu","tpu"}:
                     break
                 candidates.append((name, hit["suffix"]))

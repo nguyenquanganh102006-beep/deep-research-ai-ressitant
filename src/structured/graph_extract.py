@@ -35,7 +35,7 @@ TERMS = {
              "Entity set expansion", "Named entity recognition", "Speech recognition", "Image generation"],
     "Dataset": ["ImageNet", "ImageNet-1K", "ImageNet-21K", "CIFAR-10", "CIFAR-100",
                 "MNIST", "COCO", "SQuAD", "GLUE", "SuperGLUE", "MS MARCO", "WikiText-103",
-                "BEIR", "Flickr30k",
+                "BEIR", "Flickr30k", "CIFAR-10-C", "SQuAD 1.1", "SQuAD 2.0",
                 "Pascal VOC", "Cityscapes", "KITTI", "MMLU", "GSM8K", "Fashion-MNIST"],
     "Concept": ["Deep learning", "Machine learning", "Artificial intelligence",
                 "Natural language processing", "Computer vision", "Reinforcement learning",
@@ -56,7 +56,9 @@ def compact(text):
 
 
 def norm(text):
-    return re.sub("[‐‑–−]", "-", compact(unicodedata.normalize("NFKC", text)).casefold()).strip(' .,;:“”"')
+    text = compact(unicodedata.normalize("NFKC", text)).casefold()
+    text = re.sub(r"(?<!\w)(\*\*|__|_|\x60)(.+?)\1(?!\w)",r"\2",text)
+    return re.sub(r"\s*[-‐‑‒–—−]\s*", "-", text).strip(' .,;:“”"')
 
 
 def uid(*parts):
@@ -568,6 +570,18 @@ def clean_title(text):
     return " ".join(re.findall(r"\w+",norm(text)))
 
 
+def identifier(field, value):
+    value=norm(value)
+    if field=="arxiv_id":
+        value=re.sub(r"^(?:arxiv:\s*|https?://arxiv.org/(?:abs|pdf)/)","",value)
+        return re.sub(r"(?:v\d+)?(?:\.pdf)?$","",value)
+    if field=="doi":
+        value=re.sub(r"^(?:doi:\s*|https?://(?:dx\.)?doi.org/)","",value).rstrip(".,;")
+        while value.endswith(")") and value.count(")")>value.count("("):
+            value=value[:-1]
+    return value
+
+
 class References:
     """Exact identifiers take precedence over unambiguous complete title segments."""
     def __init__(self, papers):
@@ -583,7 +597,7 @@ class References:
                         self.inverted[word].add(p["paper_id"])
             for field in ("arxiv_id", "doi", "title"):
                 if p.get(field):
-                    self.index[field, norm(p[field]).strip("., ")].add(p["paper_id"])
+                    self.index[field, identifier(field,p[field])].add(p["paper_id"])
 
     def match_title(self,text):
         from difflib import SequenceMatcher
@@ -615,15 +629,19 @@ class References:
         return exact or near
 
     def resolve(self, text):
+        text=re.sub(r"(?i)(arxiv\s*:\s*|arxiv.org/(?:abs|pdf)/)(\d{4})\s*\.\s*(\d{4,5})",r"\1\2.\3",text)
+        text=re.sub(r"(10\.\d{4,9})\s*/\s*",r"\1/",text)
         text=compact(re.sub(r"(?<=\w)-\s*\n\s*(?=\w)","",text))
         arxiv = re.findall(r"(?:arxiv\s*:\s*|arxiv\.org/(?:abs|pdf)/)(\d{4}\.\d{4,5}|[a-z.-]+/\d{7})(?:v\d+)?(?![a-z0-9])", text, re.I)
         doi = re.findall(r"\b10\.\d{4,9}/[-._;()/:a-z0-9]+", text, re.I)
-        keys = {(field, norm(value).rstrip(".,;")) for field, values in (("arxiv_id", arxiv), ("doi", doi)) for value in values}
+        keys = {(field, identifier(field,value)) for field, values in (("arxiv_id", arxiv), ("doi", doi)) for value in values}
         if len(keys) > 2 or len({f for f,v in keys}) != len(keys):
             return None, None, None, "UNRESOLVED"
         if not keys:
             keys = {("title", norm(s).strip(" .,‘’“”\"")) for s in re.split(r"(?:[.?!]\s+|[“”\"])", text) if len(s)>12}
         hits = set().union(*(self.index.get(k, set()) for k in keys))
+        if arxiv and doi and not all(self.index.get(key) for key in keys):
+            return None,None,None,"UNRESOLVED"
         if not hits and not arxiv:
             hits=self.match_title(text)
         ids = dict(keys)

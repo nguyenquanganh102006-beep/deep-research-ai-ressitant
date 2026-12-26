@@ -79,7 +79,7 @@ class Improvements(unittest.TestCase):
                 edges.append(dict(src=graph.paper_node(dict(P,paper_id=pid)),dst=n,kind=pred,
                                   props=dict(chunk_id=pid+name,claim_status="ASSERTED",evidence_text=name)))
         with patch.object(graph,"_adjacent",return_value=edges):
-            for op,ids in [("AND",["b"]),("OR",["a","b","c"])]:
+            for op,ids in [("AND",["b"]),("OR",["b","a","c"])]:
                 plan=q.parse_terms(f"Which papers use BERT {op} are evaluated on SQuAD?",names)
                 self.assertEqual([r["predicate"] for r in plan["conditions"]],["USES","EVALUATED_ON"])
                 self.assertEqual([p["paper_id"] for p in q.confirmed(plan)],ids)

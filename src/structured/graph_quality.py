@@ -136,6 +136,13 @@ def reconcile(paper, chunks, edges):
     for ch in chunks:
         if ch["section_type"] in ("REFERENCES","RELATED_WORK"):
             continue
+        from .relation_validator import explicit_relations
+        for quote,kind,name,pred in explicit_relations(ch["section_type"],compact(ch["content"])):
+            item=edge(paper,entity(kind,name),pred,quote,"rule_extraction",ch)
+            item["props"]["explicit_relation"]=True
+            if pred=="BASELINE":
+                item["props"]["claim_status"]="BASELINE"
+            output.setdefault(item["props"]["edge_id"],item)
         for quote,name,attrs in evaluations(ch["section_type"], compact(ch["content"]), datasets):
             node = target("Dataset",split_names.get(name,name))
             item = edge(paper,node,"EVALUATED_ON",quote,"rule_extraction",ch)

@@ -154,28 +154,32 @@ class GraphSearch(Request):
 
 @app.post("/api/graph/search")
 def graph_search(req: GraphSearch):
-    from .graph_query import parse, confirmed, explicit_condition, RANKING_NOTICE
+    from .graph_query import parse, confirmed, explicit_condition, notice, NEGATIVE, ranking
     filters=search.validate(req.query,req.filters)
     result=search.search("chunk",req.query,filters,req.limit,"hybrid")
     hits=[]
+    neighbors=[]
     plan=dict(operator=req.operator,conditions=[dict(predicate=c.predicate,entity_id=c.entity_id) for c in req.conditions])
     if "neo4j" not in result["degraded_components"]:
         try:
-            if req.conditions:
+            if req.conditions and not NEGATIVE.search(req.query) and not ranking(req.query):
                 plan["conditions"]=[explicit_condition(c.predicate,c.entity_id) for c in req.conditions]
             else:
                 plan=parse(req.query)
-                if plan.get("ranking"):
-                    result["warnings"].append(RANKING_NOTICE)
-                elif plan.get("ambiguous"):
-                    result["warnings"].append("Tên có nhiều nghĩa. Hãy chọn từng quan hệ và thực thể.")
+            if notice(plan):
+                result["warnings"].append(notice(plan))
             hits=confirmed(plan,filters,req.limit)
+            if plan["conditions"]:
+                neighbors=graph.related_entities(plan,filters,req.limit,{h["paper_id"] for h in hits})
         except ValueError:
             raise
         except Exception:
             result.update(search.status(set(result["degraded_components"])|{"neo4j"}))
     ids={h["paper_id"] for h in hits}
     related=[]
+    for item in neighbors:
+        ids.add(item["paper_id"])
+        related.append(dict(item,paper_title=item["title"]))
     for row in result.pop("results"):
         if row["paper_id"] in ids:
             continue

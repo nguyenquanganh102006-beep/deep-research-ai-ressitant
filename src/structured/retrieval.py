@@ -73,7 +73,12 @@ def _graph_hits(query, filters, plan, parents, degraded):
     try:
         if plan.intent == "RELATED" and parents:
             return graph.find_related_papers(parents[0]["paper_id"], filters, limit)
-        return graph.candidates(query, filters, limit)
+        from .graph_query import parse,confirmed
+        parsed=parse(query)
+        hits=confirmed(parsed,filters,limit)
+        if not hits and parsed["conditions"]:
+            return graph.related_entities(parsed,filters,limit,set())
+        return hits
     except Exception as exc:
         log.warning("Graph candidates unavailable (%s)", type(exc).__name__)
         degraded.add("neo4j")
@@ -84,6 +89,7 @@ def retrieve(conn, query, filters, plan, degraded, compare=False, abstracts=Fals
     cache, branches = {}, {}
     seed = None
     claims = {}
+    related_ids=set()
     if plan.intent=="RELATED" and len(filters.get("paper_ids",[]))==1 and not filters.get("section_ids"):
         seed=filters["paper_ids"][0]
         filters={k:v for k,v in filters.items() if k!="paper_ids"}
@@ -108,6 +114,7 @@ def retrieve(conn, query, filters, plan, degraded, compare=False, abstracts=Fals
     if search.graph_available(degraded) and plan.use_graph:
         papers = _graph_hits(query, filters, plan, [{"paper_id":seed}] if seed else parents, degraded)
         claims = {p["paper_id"]:p["matched_relations"] for p in papers if p.get("matched_relations")}
+        related_ids={p["paper_id"] for p in papers if p.get("relation_status")=="GRAPH_RELATED"}
         if papers:
             scope = _restrict(filters, "paper_ids", [p["paper_id"] for p in papers])
             branches["graph"] = run(scope=scope)
@@ -141,7 +148,8 @@ def retrieve(conn, query, filters, plan, degraded, compare=False, abstracts=Fals
             hit.update(relation_status="GRAPH_CONFIRMED",matched_relations=relations,
                        evidence_text=" ".join(r["evidence_text"] for r in own))
         else:
-            hit.update(relation_status="VECTOR_RELATED" if "dense" in hit["retrieval_sources"]
+            hit.update(relation_status="GRAPH_RELATED" if hit["paper_id"] in related_ids else
+                       "VECTOR_RELATED" if "dense" in hit["retrieval_sources"]
                        else "KEYWORD_RELATED",matched_relations=[])
     return sorted((h for h in hits if h["paper_id"]!=seed),
                   key=lambda h:(not h["matched_relations"],-h["score"],h["chunk_id"]))
@@ -279,13 +287,26 @@ def chat(question, filters=None, mode="auto", *, history=None, model_name=None):
     filters = search.validate(question, filters)
     history = history or []
     query = resolve_question(question, history)
-    from .graph_query import ranking, RANKING_NOTICE
-    if mode in ("auto","graph") and not filters.get("paper_ids") and ranking(query) and (
+    from .graph_query import ranking, RANKING_NOTICE, NEGATIVE, notice
+    if mode in ("auto","graph") and NEGATIVE.search(query) and (
+            mode=="graph" or re.search(r"\b(?:papers?|studies|bài (?:báo|nào)|nghiên cứu nào)\b",query,re.I)):
+        return dict(intent="GRAPH",answer_method="graph",model_name=model,answer=notice({"negative":True}),
+                    sources=[],citations=[],citation_unit="source",**search.status(set()))
+    if mode in ("auto","graph","detail") and len(filters.get("paper_ids",[]))!=1 and ranking(query) and (
             mode=="graph" or re.search(r"\b(?:mô hình|phương pháp|models?|methods?)\b",query,re.I)):
         return dict(intent="GRAPH",answer_method="graph",model_name=model,answer=RANKING_NOTICE,
                     sources=[],citations=[],citation_unit="source",**search.status(set()))
     plan = build_plan(query, mode)
-    style, hints = route(query, model)
+    message=None
+    if plan.intent=="GRAPH":
+        from .graph_query import parse,notice
+        try:
+            message=notice(parse(query))
+        except Exception:
+            message="Không thể phân tích điều kiện đồ thị. Các nguồn chỉ dùng để tham khảo."
+        style,hints="overview",()
+    else:
+        style, hints = route(query, model)
     group = mode == "detail" and len(filters.get("paper_ids", [])) > 1
     if group and not style:
         style = "overview"
@@ -303,6 +324,8 @@ def chat(question, filters=None, mode="auto", *, history=None, model_name=None):
     response = dict(intent=plan.intent, answer_method=style or "lookup", model_name=model,
                     sources=[], citations=[], **search.status(degraded))
     if plan.intent=="GRAPH":
+        if message:
+            response["warnings"].append(message)
         return graph_answer(query,sources,response,model,hints)
     if plan.intent=="RELATED":
         pdf=None
@@ -344,7 +367,8 @@ def graph_answer(query,sources,response,model,hints):
         refs=" ".join("["+s["source_id"]+"]" for s in group)
         labels=", ".join(r["predicate"]+" "+r["entity"] for r in group[0]["matched_relations"])
         lines.append(f'- **{group[0]["paper_title"]}** · {labels} {refs}')
-    instruction="Chỉ giải thích các quan hệ GRAPH_CONFIRMED có trích dẫn. Đồ thị chưa bao phủ mọi bài. "
+    instruction=("Chỉ giải thích các quan hệ GRAPH_CONFIRMED có trích dẫn. Đồ thị chưa bao phủ mọi bài. "
+                 "Hai quan hệ trong cùng bài có thể thuộc các thí nghiệm khác nhau. Không ghép kết quả giữa chúng. ")
     try:
         result=generate(instruction+query,prepared,"overview",hints,model)
         if result["citations"]:
