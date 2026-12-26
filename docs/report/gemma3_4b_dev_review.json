@@ -1,0 +1,274 @@
+{
+  "model": "gemma3:4b",
+  "review_type": "AI, unblinded, answer correctness only",
+  "previous_points": 36.0,
+  "retry_points": 12.0,
+  "completed": 120,
+  "p50": 3.42855,
+  "p95": 6.942549999999999,
+  "vram": 2.706982420757413,
+  "score": 0.4,
+  "review": [
+    {
+      "question_id": "code-0059",
+      "correctness": 0.5,
+      "reason": "Nêu cận có phạt KL nhưng không chỉ rõ tối đa hóa theo policy, diễn giải sai L.",
+      "answer_sha256": "f3b0930a8689ad642a2198a02bf5bb076435d759f157da025bf33c6ba85f2dfc",
+      "pages": [
+        3
+      ]
+    },
+    {
+      "question_id": "code-0060",
+      "correctness": 0.0,
+      "reason": "Nhầm tổng advantage có trọng số với gradient.",
+      "answer_sha256": "82c33d085c93ff6be1509b959bf0155e12478b0a04a604b58865c3ec8d61aacd",
+      "pages": [
+        3
+      ]
+    },
+    {
+      "question_id": "code-0061",
+      "correctness": 1.0,
+      "reason": "Đúng cận dưới tiếp xúc tại policy hiện tại và bảo đảm cải thiện.",
+      "answer_sha256": "573d858dc2d9e6964e4883ba577681c94cf030ce37a873614d181363906f9c1a",
+      "pages": [
+        3
+      ]
+    },
+    {
+      "question_id": "code-0062",
+      "correctness": 0.5,
+      "reason": "Nhận ra policy cũ nhưng nói sai rằng mục tiêu là tối đa KL.",
+      "answer_sha256": "dc1b0fcd1a1f25433a8bd0af95d1d09d071516e27bb0b9c26f6ef42fef71df83",
+      "pages": [
+        3
+      ]
+    },
+    {
+      "question_id": "code-0063",
+      "correctness": 1.0,
+      "reason": "Đúng ràng buộc KL tối đa không vượt delta.",
+      "answer_sha256": "f14e19d5808cf0ecfe1472e442294ecd2f6c1bfde0beabcb1790b329c06432c2",
+      "pages": [
+        3
+      ]
+    },
+    {
+      "question_id": "code-0064",
+      "correctness": 1.0,
+      "reason": "Đúng hệ số phạt gây bước nhỏ và tác dụng của ràng buộc.",
+      "answer_sha256": "2d6beff6fa452a58b6d15a575554937c26b387ff49dc4cdc004cc2237ddc880b",
+      "pages": [
+        3
+      ]
+    },
+    {
+      "question_id": "code-0065",
+      "correctness": 0.5,
+      "reason": "Nêu ràng buộc nhưng bỏ mất việc thay penalty và quan hệ xấp xỉ.",
+      "answer_sha256": "7e6ed0d72ccce391187fd4a8583984201805563a8d4a89061a3e08d7cf9ec3bc",
+      "pages": [
+        3
+      ]
+    },
+    {
+      "question_id": "code-0093",
+      "correctness": 1.0,
+      "reason": "Đúng policy cũ và T bước.",
+      "answer_sha256": "acc556cb9ab03355569fca097bcc6b7380fa730306ba446054cf0f72b000f260",
+      "pages": [
+        5
+      ]
+    },
+    {
+      "question_id": "code-0094",
+      "correctness": 0.0,
+      "reason": "Liệt kê siêu tham số thay vì ước lượng advantage.",
+      "answer_sha256": "4e03395c7a0ce16168eea20ad9dbdb6c6b63fe13476d8f2d2ae7db2ab5a30cfe",
+      "pages": [
+        5
+      ]
+    },
+    {
+      "question_id": "code-0095",
+      "correctness": 1.0,
+      "reason": "Đúng K epoch và M không vượt NT.",
+      "answer_sha256": "62ea496855eefcb72f739acf164e11eee043561f76f6f81ade3aba9407fdc75b",
+      "pages": [
+        5
+      ]
+    },
+    {
+      "question_id": "code-0096",
+      "correctness": 0.5,
+      "reason": "Đúng thời điểm cập nhật nhưng công thức clipping bổ sung sai.",
+      "answer_sha256": "4a8f0ae423063b05b1e92a4f7b99bb6635b810272ba766551439341b03177ca2",
+      "pages": [
+        5
+      ]
+    },
+    {
+      "question_id": "code-0097",
+      "correctness": 0.0,
+      "reason": "Nhầm tỷ số xác suất với tổng sai số TD.",
+      "answer_sha256": "42a4be7cd78afd9cf817e63a173f26fe5e100375d4a1f457b59f6fc9398163cf",
+      "pages": [
+        3
+      ]
+    },
+    {
+      "question_id": "code-0098",
+      "correctness": 0.0,
+      "reason": "Nhầm hai nhánh của min với thành phần loss tổng hợp.",
+      "answer_sha256": "f1a1007d5844e6988789e8ac02cfa610103fe6e33bd5b251f2c63ad460e3f1a8",
+      "pages": [
+        3
+      ]
+    },
+    {
+      "question_id": "code-0099",
+      "correctness": 0.5,
+      "reason": "Nêu cận dưới nhưng đảo chiều trường hợp bỏ qua thay đổi.",
+      "answer_sha256": "cd420ebbc2ef8f0c1c6cc62a00e888951ea517e32effb4f3cf3c354dcbb20c4b",
+      "pages": [
+        3
+      ]
+    },
+    {
+      "question_id": "code-0100",
+      "correctness": 0.5,
+      "reason": "Đúng giá trị 1 nhưng nhầm điểm khởi đầu với biên clip.",
+      "answer_sha256": "139f71e683023d1d52a29633d3f4cfe413a63ca4de26719b141d1775838237c6",
+      "pages": [
+        3
+      ]
+    },
+    {
+      "question_id": "code-0101",
+      "correctness": 0.5,
+      "reason": "Đủ các thành phần nhưng gán sai hệ số trong công thức.",
+      "answer_sha256": "4abe6241521f550ab0ab708502ae8876bf4dc2217aba2dc34ad57ec8307092a4",
+      "pages": [
+        5
+      ]
+    },
+    {
+      "question_id": "table-0011",
+      "correctness": 1.0,
+      "reason": "Đúng batch 2K và perplexity 3,68.",
+      "answer_sha256": "8a4fe4117be23786972ae3f329081d49aed04793ec0e74f9a21b80dcd0c01971",
+      "pages": [
+        6
+      ]
+    },
+    {
+      "question_id": "table-0012",
+      "correctness": 0.0,
+      "reason": "Trả lời 0 thay vì 969K.",
+      "answer_sha256": "aca5daad02802551652f59f11182155260a8cfd5f7f78efdc7bebc441f058515",
+      "pages": [
+        6
+      ]
+    },
+    {
+      "question_id": "table-0013",
+      "correctness": 0.0,
+      "reason": "Lấy cột SQuAD thay cho MNLI-m.",
+      "answer_sha256": "a93656c718b655561a64e8fa1a04072a7f3f2a79a0abf67ddc51544dc6fb83c2",
+      "pages": [
+        7
+      ]
+    },
+    {
+      "question_id": "table-0014",
+      "correctness": 1.0,
+      "reason": "Đúng hai mốc 87,3 và 89,4 cùng mức tăng 2,1.",
+      "answer_sha256": "1c654c88ccc94830b30610dbc6f00007247fd29476eba22baa151b0c1aaed255",
+      "pages": [
+        7
+      ]
+    },
+    {
+      "question_id": "table-0015",
+      "correctness": 0.0,
+      "reason": "CoLA là 68,0 thay vì 90,2.",
+      "answer_sha256": "9d3fcdd6a3c3eaf37aa51e1b3b81512d5e18a255e585ba0b7777641601e28d78",
+      "pages": [
+        8
+      ]
+    },
+    {
+      "question_id": "table-0016",
+      "correctness": 0.0,
+      "reason": "Avg là 88,5 thay vì 90,8.",
+      "answer_sha256": "7a2e36e15db0f5133a4d48f73d5e55bff9bc7bf20f98326e239b2d0bbaab5084",
+      "pages": [
+        8
+      ]
+    },
+    {
+      "question_id": "table-0017",
+      "correctness": 0.0,
+      "reason": "Sai chiều và độ chênh F1 5,2.",
+      "answer_sha256": "150b499ba97758592057e5d2443c7bf0434c63f9de7f2ead1090dadbd4b6fb6e",
+      "pages": [
+        9
+      ]
+    },
+    {
+      "question_id": "table-0018",
+      "correctness": 0.0,
+      "reason": "High là 81,3 thay vì 88,9.",
+      "answer_sha256": "311c63f2858b11971645d6071e1ef293c431f242de000224b53c4d212ff5e588",
+      "pages": [
+        9
+      ]
+    },
+    {
+      "question_id": "table-0019",
+      "correctness": 0.0,
+      "reason": "Không tính 86,6 trừ 84,5.",
+      "answer_sha256": "6931394be2ff69428fd62fe48fd1f1c7d7c7a78b65b44952fd2332d9f9c91135",
+      "pages": [
+        13
+      ]
+    },
+    {
+      "question_id": "table-0020",
+      "correctness": 1.0,
+      "reason": "Đúng kích thước 768.",
+      "answer_sha256": "6a958c740feb60037ed6cc8b674f1a39b0b9817d715da793e24b1fcbbcdd48e7",
+      "pages": [
+        13
+      ]
+    },
+    {
+      "question_id": "table-0032",
+      "correctness": 0.5,
+      "reason": "Đúng 76,2 nhưng gán bảng 17 thay vì bảng 1 và thêm 80,2 gây nhầm.",
+      "answer_sha256": "3cf8c77e4d8c748560cad68aa3f53bc6f286e579c1cf49539066fa0799900bfd",
+      "pages": [
+        7
+      ]
+    },
+    {
+      "question_id": "table-0033",
+      "correctness": 0.0,
+      "reason": "Làm tròn 93,5 thành 94 khi đề yêu cầu giá trị bảng.",
+      "answer_sha256": "d4a5b2e9bf5901ba47cf674e5475bb6ad9413599c05ded40ea30418c7b4e8eac",
+      "pages": [
+        17
+      ]
+    },
+    {
+      "question_id": "table-0034",
+      "correctness": 0.0,
+      "reason": "Không đưa ra R@1 là 58,4.",
+      "answer_sha256": "bf9c5cf661012a769f94bea4f83a0ae0580c9170fea6272b1cc3bd98785fd3ea",
+      "pages": [
+        46
+      ]
+    }
+  ]
+}
